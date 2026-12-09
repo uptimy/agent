@@ -335,6 +335,10 @@ var migrations = []string{
 		max INTEGER,
 		PRIMARY KEY (monitor_id, date)
 	) WITHOUT ROWID;`,
+
+	// 11: channels that also hear when a monitor is degraded (slow, or only
+	// some replicas ready) and when it's back to normal.
+	`ALTER TABLE notifiers ADD COLUMN alert_on_degraded INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // migrationNotes, by migration number, say what a migration is about to

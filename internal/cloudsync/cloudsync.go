@@ -941,8 +941,8 @@ func intervals(conn *connect.Connection) (upload, statusChange, sample time.Dura
 }
 
 // healthcheckStatus is the status the agent showed after a result, in
-// Cloud's terms: down, or up, or degraded for a failing check that hasn't
-// reached its failure threshold yet.
+// Cloud's terms: down, or up, or degraded for a degraded monitor and for a
+// failing check that hasn't reached its failure threshold yet.
 func (s *Syncer) healthcheckStatus(ctx context.Context, r monitor.Result) (string, time.Time, error) {
 	// A result is stamped when its check started; the status change it causes
 	// is recorded once the check is done, up to its latency later.
@@ -954,7 +954,7 @@ func (s *Syncer) healthcheckStatus(ctx context.Context, r monitor.Result) (strin
 	switch {
 	case status == monitor.StatusDown:
 		return "down", since, nil
-	case !r.OK:
+	case status == monitor.StatusDegraded, !r.OK:
 		return "degraded", since, nil
 	default:
 		return "up", since, nil

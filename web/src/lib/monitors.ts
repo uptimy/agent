@@ -13,7 +13,7 @@ export const kinds = {
 
 export const monitorPath = (m: Pick<Monitor, "id" | "kind">) => `${kinds[m.kind].path}/${m.id}`;
 
-const statusOrder: Record<Status, number> = { down: 0, pending: 1, up: 2, paused: 3 };
+const statusOrder: Record<Status, number> = { down: 0, degraded: 1, pending: 2, up: 3, paused: 4 };
 
 /** Needs-attention first, then by name. */
 export function byAttention(a: { status: Status; name: string }, b: { status: Status; name: string }) {
@@ -21,7 +21,7 @@ export function byAttention(a: { status: Status; name: string }, b: { status: St
 }
 
 export function countByStatus(list: { status: Status }[]) {
-  const counts: Record<Status, number> = { up: 0, down: 0, pending: 0, paused: 0 };
+  const counts: Record<Status, number> = { up: 0, degraded: 0, down: 0, pending: 0, paused: 0 };
   for (const m of list) counts[m.status]++;
   return counts;
 }

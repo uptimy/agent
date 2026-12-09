@@ -37,6 +37,10 @@ type Notifier struct {
 	// down and nobody has acknowledged it; 0 is off. Only for channels
 	// with Reminders.
 	RepeatSeconds int `json:"repeat_seconds"`
+
+	// AlertOnDegraded: the channel also hears when a monitor becomes
+	// degraded and when it's back to normal (Alert.Slowness).
+	AlertOnDegraded bool `json:"alert_on_degraded"`
 }
 
 // Reminder intervals: at least every 5 minutes, at most once a day.
@@ -123,14 +127,19 @@ type Alert struct {
 	// ID is the same on every retry of this alert, so a receiver can drop
 	// the copies when a delivery it accepted is sent again (after a timeout,
 	// or a restart mid-send). Zero for tests.
-	ID          int64     `json:"id,omitempty"`
-	MonitorID   int64     `json:"monitor_id"`
-	MonitorName string    `json:"monitor_name"`
-	Kind        string    `json:"kind"`   // "healthcheck" or "heartbeat"
-	Target      string    `json:"target"` // what it watches: a target, or a heartbeat's schedule
-	Status      string    `json:"status"` // "up" or "down"
-	Message     string    `json:"message"`
-	Time        time.Time `json:"time"`
+	ID          int64  `json:"id,omitempty"`
+	MonitorID   int64  `json:"monitor_id"`
+	MonitorName string `json:"monitor_name"`
+	Kind        string `json:"kind"`   // "healthcheck" or "heartbeat"
+	Target      string `json:"target"` // what it watches: a target, or a heartbeat's schedule
+	Status      string `json:"status"` // "up", "down" or "degraded"
+	// Previous is the status it changed from, on status changes.
+	Previous string `json:"previous_status,omitempty"`
+	// StillDegraded is set on a recovery from down that left the monitor
+	// degraded: it works again, but slowly.
+	StillDegraded bool      `json:"still_degraded,omitempty"`
+	Message       string    `json:"message"`
+	Time          time.Time `json:"time"`
 	// Type is empty for a status change, AlertReminder while it stays down,
 	// or AlertAcknowledged when someone takes it on. Both have status "down".
 	Type string `json:"type,omitempty"`
@@ -140,6 +149,13 @@ type Alert struct {
 	AcknowledgedBy string `json:"acknowledged_by,omitempty"`
 	// Test is set for "Send test" from the UI.
 	Test bool `json:"test,omitempty"`
+}
+
+// Slowness reports whether the alert is about performance rather than an
+// outage: becoming degraded, or recovering from that. Only channels that
+// alert on degraded get these.
+func (a Alert) Slowness() bool {
+	return a.Status == "degraded" || (a.Status == "up" && a.Previous == "degraded")
 }
 
 // Alert types besides status changes.
@@ -159,6 +175,12 @@ func (a Alert) Title() string {
 	case a.Kind == "heartbeat" && a.Message != "":
 		// A heartbeat's message already reads as what happened to the job.
 		return a.MonitorName + " " + a.Message
+	case a.Status == "degraded":
+		return a.MonitorName + " is degraded"
+	case a.Status == "up" && a.Previous == "degraded":
+		return a.MonitorName + " is back to normal"
+	case a.Status == "up" && a.StillDegraded:
+		return a.MonitorName + " is back up, but degraded"
 	case a.Status == "up":
 		return a.MonitorName + " is back up"
 	default:
@@ -201,6 +223,8 @@ func (a Alert) Icon() string {
 		return "👀"
 	case a.Status == "up":
 		return "✅"
+	case a.Status == "degraded":
+		return "🟡"
 	}
 	return "🔴"
 }
@@ -212,7 +236,7 @@ func (a Alert) Text() string {
 		return a.Icon() + " " + a.Title()
 	case a.Kind == "heartbeat":
 		return a.Icon() + " " + a.Title()
-	case a.Status == "up":
+	case a.Status == "up" && !a.StillDegraded:
 		return fmt.Sprintf("%s %s (%s)", a.Icon(), a.Title(), a.Target)
 	default:
 		return fmt.Sprintf("%s %s (%s): %s", a.Icon(), a.Title(), a.Target, a.Message)

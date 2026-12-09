@@ -33,7 +33,14 @@ const (
 	StatusUp      Status = "up"
 	StatusDown    Status = "down"
 	StatusPaused  Status = "paused"
+	// StatusDegraded: a healthcheck that works but is slow (over its
+	// degraded_latency_ms), or a workload with only some replicas ready.
+	// It counts as up for uptime.
+	StatusDegraded Status = "degraded"
 )
+
+// Working reports whether s counts as up: up or degraded.
+func (s Status) Working() bool { return s == StatusUp || s == StatusDegraded }
 
 // Source records where a monitor was defined.
 const (

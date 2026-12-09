@@ -75,6 +75,7 @@ export function Dashboard() {
 
 const healthcheckChange = {
   up: "is healthy",
+  degraded: "is degraded",
   down: "went down",
   pending: "is waiting for its first check",
   paused: "was paused",
@@ -186,7 +187,7 @@ function Summary({ healthchecks, heartbeats }: { healthchecks: HealthcheckSummar
       title: healthchecks.length === 1 ? "Healthcheck" : "Healthchecks",
       value: healthchecks.length,
       detail: healthchecks.length
-        ? `${hc.up} up, ${hc.down} need attention${paused(hc.paused)}`
+        ? `${hc.up} up, ${hc.degraded ? `${hc.degraded} degraded, ` : ""}${hc.down} need attention${paused(hc.paused)}`
         : "Nothing checked yet",
       icon: HeartPulse,
       to: "/healthchecks",

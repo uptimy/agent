@@ -77,16 +77,17 @@ type notifierInput struct {
 	Config  notify.Config `json:"config"`
 	// AllMonitors defaults to true, so a notifier made without choosing
 	// alerts for everything rather than for nothing.
-	AllMonitors   *bool   `json:"all_monitors"`
-	MonitorIDs    []int64 `json:"monitor_ids"`
-	RepeatSeconds int     `json:"repeat_seconds"`
+	AllMonitors     *bool   `json:"all_monitors"`
+	MonitorIDs      []int64 `json:"monitor_ids"`
+	RepeatSeconds   int     `json:"repeat_seconds"`
+	AlertOnDegraded bool    `json:"alert_on_degraded"`
 }
 
 func (in notifierInput) notifier(id int64) notify.Notifier {
 	all := in.AllMonitors == nil || *in.AllMonitors
 	return notify.Notifier{
 		ID: id, Name: in.Name, Type: in.Type, Enabled: in.Enabled, Config: in.Config,
-		AllMonitors: all, MonitorIDs: in.MonitorIDs, RepeatSeconds: in.RepeatSeconds,
+		AllMonitors: all, MonitorIDs: in.MonitorIDs, RepeatSeconds: in.RepeatSeconds, AlertOnDegraded: in.AlertOnDegraded,
 	}
 }
 

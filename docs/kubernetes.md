@@ -35,7 +35,7 @@ Label a Service, Ingress, Gateway API HTTPRoute, Deployment, StatefulSet or Daem
 | Service | HTTP check on `http://<name>.<namespace>.svc:<port>` with the path (and scheme) of its pods' readinessProbe, when they have one on that port, otherwise `/`. Ports with no HTTP readinessProbe that don't look like HTTP (named `http`, `https`, `web` or `http-…`, an HTTP `appProtocol`, or port 80, 443 or 8080) get a TCP connect | `<namespace>/<name>` |
 | Ingress | HTTP check per hostname, over HTTPS when the Ingress has TLS for it | the hostname |
 | HTTPRoute | HTTPS check per hostname | the hostname |
-| Deployment, StatefulSet, DaemonSet | readiness check: all replicas ready | `<namespace>/<name> (<kind>)` |
+| Deployment, StatefulSet, DaemonSet | readiness check: all replicas ready (Degraded with only some) | `<namespace>/<name> (<kind>)` |
 | CronJob | heartbeat on its schedule and time zone, with runs read from its Jobs (see below) | `<namespace>/<name> (cronjob)` |
 
 ```yaml
@@ -68,6 +68,7 @@ Annotations adjust what's checked:
 | `upti.my/keyword` | HTTP checks | – |
 | `upti.my/failure-threshold` | all but CronJobs | `2` failed checks in a row before it's down (1–10) |
 | `upti.my/recovery-threshold` | all but CronJobs | `1` good check in a row before it's up again (1–10) |
+| `upti.my/degraded-latency` | HTTP and TCP checks | – (e.g. `800ms`): slower checks in a row, as many as the failure threshold, make it Degraded |
 
 **CronJobs need no ping.** The agent reads each discovered CronJob's Jobs every 10 seconds and records every run at the times Kubernetes saw: when the Job started, when it completed or failed, and for a failure the reason with the container's exit code (`BackoffLimitExceeded; container backup exited with code 137 (OOMKilled)`). Missed runs come from the schedule as for any heartbeat. A run must finish within the grace period after it's due, so the default grace leaves room for the job itself. Suspending the CronJob pauses its heartbeat, and resuming it resumes it.
 

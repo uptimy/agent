@@ -24,6 +24,7 @@ const blank: NotifierInput = {
   all_monitors: true,
   monitor_ids: [],
   repeat_seconds: 0,
+  alert_on_degraded: false,
 };
 
 /** "Remind while down" choices, in seconds; 0 is off. */
@@ -117,6 +118,7 @@ function NotifierRow({ n, onEdit }: { n: Notifier; onEdit: () => void }) {
                 ? "No monitors yet: edit it to choose some"
                 : `${n.monitor_ids.length} monitor${n.monitor_ids.length === 1 ? "" : "s"}`}
             {n.repeat_seconds > 0 && <> · reminds {repeatLabel(n.repeat_seconds)} while down</>}
+            {n.alert_on_degraded && <> · also when degraded</>}
           </div>
           <ChannelHealthLine n={n} />
         </div>
@@ -172,6 +174,7 @@ function NotifierForm({ initial, onDone }: { initial: Notifier | null; onDone: (
           all_monitors: initial.all_monitors,
           monitor_ids: initial.monitor_ids,
           repeat_seconds: initial.repeat_seconds,
+          alert_on_degraded: initial.alert_on_degraded,
         }
       : blank,
   );
@@ -258,6 +261,12 @@ function NotifierForm({ initial, onDone }: { initial: Notifier | null; onDone: (
               </Select>
             </Field>
           )}
+          <Switch
+            id="n-degraded"
+            checked={form.alert_on_degraded}
+            onChange={(v) => setForm({ ...form, alert_on_degraded: v })}
+            label="Also alert when a monitor is degraded, and when it's back to normal"
+          />
           <Switch
             id="n-enabled"
             checked={form.enabled}

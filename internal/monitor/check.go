@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/uptimy/agent/internal/schema"
 )
 
 // Type is a healthcheck's check type ("http", "dns", ...). Each one is
@@ -60,6 +62,18 @@ type Config struct {
 
 	// TLS
 	MinDaysRemaining int `json:"min_days_remaining,omitempty" yaml:"min_days_remaining,omitempty"`
+
+	// DegradedLatencyMS: a check slower than this is slow, and
+	// FailureThreshold slow checks in a row make the monitor degraded. 0 is
+	// off. For the types with degradedLatencyField.
+	DegradedLatencyMS int `json:"degraded_latency_ms,omitempty" yaml:"degraded_latency_ms,omitempty"`
+}
+
+// degradedLatencyField is the setting for types whose response time means
+// something: HTTP, TCP, DNS and the databases.
+var degradedLatencyField = schema.Field{
+	Key: "degraded_latency_ms", Label: "Degraded above (ms)", Input: schema.Number,
+	Hint: "Optional. Slower checks in a row, as many as the failure threshold, make it Degraded",
 }
 
 // Interval returns the check interval as a duration.
@@ -97,6 +111,9 @@ func (c *Check) normalize() error {
 	ct, ok := LookupCheckType(c.Type)
 	if !ok {
 		return fmt.Errorf("unsupported check type %q", c.Type)
+	}
+	if ms := c.Config.DegradedLatencyMS; ms < 0 || ms >= c.TimeoutSeconds*1000 {
+		return errors.New("degraded above must be below the timeout")
 	}
 	if err := ct.Normalize(c); err != nil {
 		return err

@@ -36,7 +36,13 @@ const ranges = [
 ];
 const dailyFrom = 24 * 30;
 
-const statusWords: Record<Status, string> = { up: "Up", down: "Down", pending: "Pending", paused: "Paused" };
+const statusWords: Record<Status, string> = {
+  up: "Up",
+  degraded: "Degraded",
+  down: "Down",
+  pending: "Pending",
+  paused: "Paused",
+};
 
 export function HealthcheckDetail() {
   const id = Number(useParams().id);

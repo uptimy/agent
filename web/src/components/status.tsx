@@ -5,6 +5,7 @@ import { tip, type TipTone } from "@/components/ui/tip-layer";
 
 const dotColor: Record<Status, string> = {
   up: "bg-up",
+  degraded: "bg-degraded",
   down: "bg-down",
   pending: "bg-pending",
   paused: "bg-paused",
@@ -13,16 +14,27 @@ const dotColor: Record<Status, string> = {
 export function StatusDot({ status, className }: { status: Status; className?: string }) {
   return (
     <span className={cn("relative inline-flex size-2.5 shrink-0", className)}>
-      {status === "down" && (
-        <span className="absolute inline-flex size-full animate-ping rounded-full bg-down opacity-60 motion-reduce:hidden" />
+      {(status === "down" || status === "degraded") && (
+        <span
+          className={cn(
+            "absolute inline-flex size-full animate-ping rounded-full opacity-60 motion-reduce:hidden",
+            dotColor[status],
+          )}
+        />
       )}
       <span className={cn("relative inline-flex size-2.5 rounded-full", dotColor[status])} />
     </span>
   );
 }
 
-// The status words of the Uptimy style guide: Healthy, Down, Paused, Waiting.
-const labels: Record<Status, string> = { up: "Healthy", down: "Down", pending: "Waiting", paused: "Paused" };
+// The status words of the Uptimy style guide: Healthy, Degraded, Down, Paused, Waiting.
+const labels: Record<Status, string> = {
+  up: "Healthy",
+  degraded: "Degraded",
+  down: "Down",
+  pending: "Waiting",
+  paused: "Paused",
+};
 
 export function StatusLabel({ status }: { status: Status }) {
   return (
@@ -135,6 +147,7 @@ const dayTip = (d: Daily, measure: "uptime" | "on time") =>
 
 const stateDot = {
   up: "bg-up",
+  degraded: "bg-degraded",
   down: "bg-down",
   late: "bg-paused",
   muted: "bg-pending",

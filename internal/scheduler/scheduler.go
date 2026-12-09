@@ -13,6 +13,7 @@ import (
 	"github.com/uptimy/agent/internal/delivery"
 	"github.com/uptimy/agent/internal/events"
 	"github.com/uptimy/agent/internal/monitor"
+	"github.com/uptimy/agent/internal/notify"
 	"github.com/uptimy/agent/internal/store"
 )
 
@@ -95,7 +96,7 @@ func (s *Scheduler) Upsert(m monitor.Monitor) {
 	s.setTokenLocked(m)
 	if m.Paused {
 		if hadRunner {
-			s.recordTransition(m, monitor.StatusPaused, "was paused", false)
+			s.recordTransition(m, "", monitor.StatusPaused, "was paused")
 		}
 		return
 	}
@@ -160,25 +161,36 @@ func (s *Scheduler) setTokenLocked(m monitor.Monitor) {
 // doesn't record (or alert on) a change that already happened.
 func (s *Scheduler) lastStatus(id int64) monitor.Status {
 	e, err := s.store.LastEvent(s.ctx, id)
-	if err != nil || (e.Status != monitor.StatusUp && e.Status != monitor.StatusDown) {
+	if err != nil {
 		return monitor.StatusPending
 	}
-	return e.Status
+	switch e.Status {
+	case monitor.StatusUp, monitor.StatusDown, monitor.StatusDegraded:
+		return e.Status
+	}
+	return monitor.StatusPending
 }
 
-// recordTransition records a status change and, if alert is set, the alert
-// to the monitor's channels, in one transaction: a change is never recorded
-// without its alert. A down alert during maintenance is held instead
-// (maintenance.go).
-func (s *Scheduler) recordTransition(m monitor.Monitor, status monitor.Status, message string, alert bool) {
+// recordTransition records a change from prev to next and the alerts it
+// causes (changed), in one transaction: a change is never recorded without
+// its alerts. During maintenance, down and degraded alerts are held
+// instead (maintenance.go).
+func (s *Scheduler) recordTransition(m monitor.Monitor, prev, next monitor.Status, message string) {
 	ctx := context.WithoutCancel(s.ctx)
-	e := monitor.Event{MonitorID: m.ID, Time: now(), Status: status, Message: message}
+	e := monitor.Event{MonitorID: m.ID, Time: now(), Status: next, Message: message}
+	_, statuses := changed(prev, next)
 	var err error
-	if alert {
-		held := status == monitor.StatusDown && s.InMaintenance(m.ID)
-		e, err = s.store.InsertEventAlert(ctx, e, alertFor(m, status, message, e.Time), held, s.alerts.MaxAge)
-		if held {
-			s.log.Info("alert held for maintenance", "monitor", m.Name, "status", status)
+	if len(statuses) > 0 {
+		alerts := make([]notify.Alert, len(statuses))
+		for i, st := range statuses {
+			alerts[i] = alertFor(m, st, message, e.Time)
+			alerts[i].Previous = string(prev)
+			alerts[i].StillDegraded = st == monitor.StatusUp && next == monitor.StatusDegraded
+		}
+		inMaintenance := s.InMaintenance(m.ID)
+		e, err = s.store.InsertEventAlert(ctx, e, alerts, inMaintenance, s.alerts.MaxAge)
+		if inMaintenance && next != monitor.StatusUp {
+			s.log.Info("alert held for maintenance", "monitor", m.Name, "status", next)
 		}
 	} else {
 		e, err = s.store.InsertEvent(ctx, e)
@@ -187,8 +199,8 @@ func (s *Scheduler) recordTransition(m monitor.Monitor, status monitor.Status, m
 		s.log.Error("saving event", "monitor", m.Name, "err", err)
 	}
 	s.hub.Publish(events.Message{Type: "status", MonitorID: m.ID, Data: e})
-	s.log.Info("monitor status changed", "monitor", m.Name, "status", status, "message", message)
-	if alert {
+	s.log.Info("monitor status changed", "monitor", m.Name, "status", next, "message", message)
+	if len(statuses) > 0 {
 		s.alerts.Wake()
 	}
 }
@@ -197,12 +209,31 @@ func (s *Scheduler) recordTransition(m monitor.Monitor, status monitor.Status, m
 // times kept in memory and stored ones compare equal.
 func now() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }
 
-// changed reports whether a status change is worth recording, and alerting
-// on: going down, and recovering from down. Pending → up is just the first
-// good result and isn't news.
-func changed(prev, next monitor.Status) (record, alert bool) {
-	if prev == next {
-		return false, false
+// changed reports whether a status change is worth recording, and the
+// alerts it sends, by their status. A monitor has two kinds of news:
+//   - outages, for every channel: going down, and recovering from down;
+//   - slowness, for channels that alert on degraded (notify.Alert.Slowness):
+//     becoming degraded, and recovering from that.
+//
+// Recovering from down to degraded is both: every channel hears it's back
+// up, and the ones that alert on degraded also hear it's still slow.
+// Pending → up is just the first good result and isn't news.
+func changed(prev, next monitor.Status) (record bool, alerts []monitor.Status) {
+	switch {
+	case prev == next:
+		return false, nil
+	case next == monitor.StatusPaused:
+		return true, nil // pausing is a choice, not news
+	case next == monitor.StatusDown:
+		return true, []monitor.Status{monitor.StatusDown}
+	case prev == monitor.StatusDown && next == monitor.StatusDegraded:
+		return true, []monitor.Status{monitor.StatusUp, monitor.StatusDegraded}
+	case prev == monitor.StatusDown:
+		return true, []monitor.Status{monitor.StatusUp}
+	case next == monitor.StatusDegraded:
+		return true, []monitor.Status{monitor.StatusDegraded}
+	case prev == monitor.StatusDegraded && next == monitor.StatusUp:
+		return true, []monitor.Status{monitor.StatusUp}
 	}
-	return true, next == monitor.StatusDown || prev == monitor.StatusDown
+	return true, nil
 }

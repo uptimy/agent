@@ -10,9 +10,9 @@ import (
 	"github.com/uptimy/agent/internal/monitor"
 )
 
-// During maintenance a monitor's down alert is held back. If it recovers
-// before the window ends, nobody hears about it; if it's still down when the
-// window ends, the alert goes out then. Status changes are recorded either
+// During maintenance a monitor's down and degraded alerts are held back. If
+// it recovers before the window ends, nobody hears about it; if it's still
+// down (or degraded) when the window ends, the alert goes out then. Status changes are recorded either
 // way. Held alerts are rows in the outbox, so a restart keeps them.
 
 // maintenanceCheckEvery is how soon after a window ends held alerts go out.
@@ -66,7 +66,8 @@ func (s *Scheduler) watchMaintenance() {
 }
 
 // releaseHeldAlerts sends the held alerts of monitors no longer in
-// maintenance that are still down, and drops the rest. A recovery during
+// maintenance that are still in the status they alerted about, and drops
+// the rest. A recovery during
 // the window already dropped its down alert (store.InsertEventAlert).
 func (s *Scheduler) releaseHeldAlerts() {
 	ctx := context.WithoutCancel(s.ctx)
@@ -88,16 +89,16 @@ func (s *Scheduler) releaseHeldAlerts() {
 			drop = "the monitor is gone"
 		case released[m.ID]:
 			drop = "a later alert went out instead"
-		case m.Paused || s.lastStatus(m.ID) != monitor.StatusDown:
+		case m.Paused || s.lastStatus(m.ID) != h.Status:
 			// The newest event, not the runner, so this holds before
 			// runners have started.
-			drop = "it wasn't down when maintenance ended"
+			drop = "it wasn't " + string(h.Status) + " when maintenance ended"
 		}
 		if drop != "" {
 			err = s.store.SuppressHeld(ctx, h.AlertID, drop, now)
 		} else {
 			released[m.ID] = true
-			msg := "still down after maintenance"
+			msg := "still " + string(h.Status) + " after maintenance"
 			if m.Kind == monitor.KindHeartbeat {
 				msg = "is still down after maintenance"
 			}

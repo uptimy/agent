@@ -22,6 +22,7 @@ func init() {
 			{Key: "record_type", Label: "Record", Input: schema.Select, Options: dnsRecordTypes, Default: "A"},
 			{Key: "expected", Label: "Expected value", Input: schema.Text, Hint: "Optional, substring match"},
 			{Key: "resolver", Label: "Resolver", Input: schema.Text, Hint: "Optional, e.g. 1.1.1.1"},
+			degradedLatencyField,
 		},
 		Normalize: func(c *Check) error {
 			if c.Target == "" {

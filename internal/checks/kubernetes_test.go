@@ -36,13 +36,13 @@ func TestKubernetesService(t *testing.T) {
 	c := New(kube.New(srv.URL, ""))
 
 	for target, want := range map[string]Outcome{
-		"shop/service/web":   {OK: true, Message: "1/2 endpoints ready"},
+		"shop/service/web":   {OK: true, Partial: true, Message: "1/2 endpoints ready"},
 		"shop/service/down":  {Message: "0/1 endpoints ready"},
 		"shop/service/empty": {Message: "no endpoints: no running pod matches the Service's selector"},
 		"shop/service/gone":  {Message: "service shop/gone not found"},
 	} {
 		got := c.Run(context.Background(), monitor.Check{Type: monitor.TypeKubernetes, Target: target})
-		if got.OK != want.OK || got.Message != want.Message {
+		if got.OK != want.OK || got.Partial != want.Partial || got.Message != want.Message {
 			t.Errorf("%s: got %+v, want %+v", target, got, want)
 		}
 	}

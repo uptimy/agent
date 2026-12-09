@@ -57,6 +57,10 @@ func pagerDutyEvent(c Config, a Alert, key, action string) map[string]any {
 	if source == "" {
 		source = "Uptimy Agent"
 	}
+	severity := "critical"
+	if a.Status == "degraded" {
+		severity = "warning"
+	}
 	summary := a.Title()
 	if len(summary) > 1024 {
 		summary = summary[:1024]
@@ -68,7 +72,7 @@ func pagerDutyEvent(c Config, a Alert, key, action string) map[string]any {
 		"payload": map[string]any{
 			"summary":        summary,
 			"source":         source,
-			"severity":       "critical",
+			"severity":       severity,
 			"timestamp":      a.Time.UTC().Format("2006-01-02T15:04:05.000Z"),
 			"component":      a.MonitorName,
 			"custom_details": map[string]string{"message": a.Message, "kind": a.Kind},

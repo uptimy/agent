@@ -123,7 +123,7 @@ func (f *fixture) alert(status monitor.Status, held bool, maxAge time.Duration) 
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	e, err := f.st.InsertEventAlert(context.Background(),
 		monitor.Event{MonitorID: f.monitor.ID, Time: now, Status: status},
-		notify.Alert{MonitorID: f.monitor.ID, MonitorName: "web", Kind: "healthcheck", Status: string(status), Time: now},
+		[]notify.Alert{{MonitorID: f.monitor.ID, MonitorName: "web", Kind: "healthcheck", Status: string(status), Time: now}},
 		held, maxAge)
 	if err != nil {
 		f.t.Fatal(err)

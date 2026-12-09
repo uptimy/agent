@@ -16,52 +16,59 @@ import (
 // internal/delivery sends them, so an alert survives a failing channel and a
 // restart.
 
-// InsertEventAlert records a status change and the alert it causes. Held
-// alerts wait for their maintenance window to end (ReleaseAlert). maxAge is
-// how long a failing delivery is retried.
+// InsertEventAlert records a status change and the alerts it causes. In
+// maintenance, down and degraded alerts are held until the window ends
+// (ReleaseAlert). maxAge is how long a failing delivery is retried.
 //
-// A recovery whose down alert a channel is still holding for maintenance is
-// news to nobody: both are suppressed on that channel.
-func (s *Store) InsertEventAlert(ctx context.Context, e monitor.Event, a notify.Alert, held bool, maxAge time.Duration) (monitor.Event, error) {
+// Outage alerts go to every channel that covers the monitor; slowness
+// alerts (Alert.Slowness) only to those that alert on degraded. A recovery
+// whose down or degraded alert a channel is still holding for maintenance
+// is news to nobody: both are suppressed on that channel.
+func (s *Store) InsertEventAlert(ctx context.Context, e monitor.Event, alerts []notify.Alert, inMaintenance bool, maxAge time.Duration) (monitor.Event, error) {
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		var err error
 		if e.ID, err = insertEvent(ctx, tx, e); err != nil {
 			return err
 		}
-		if a.ID, err = insertAlert(ctx, tx, e.ID, a); err != nil {
-			return err
-		}
-
-		notifierIDs, err := queryIDs(ctx, tx, `SELECT id FROM notifiers WHERE enabled = 1 AND (all_monitors = 1 OR id IN
-			(SELECT notifier_id FROM notifier_monitors WHERE monitor_id = ?)) ORDER BY id`, e.MonitorID)
-		if err != nil {
-			return err
-		}
-		for _, nid := range notifierIDs {
-			state, detail := notify.DeliveryPending, ""
-			var done *int64
-			switch {
-			case held:
-				state = notify.DeliveryHeld
-			case a.Status == string(monitor.StatusUp):
-				heldDown, err := heldDownAlert(ctx, tx, nid, e.MonitorID, a.ID)
-				if err != nil {
-					return err
-				}
-				if heldDown != 0 {
-					state, detail = notify.DeliverySuppressed, "recovered during maintenance"
-					done = new(now.UnixMilli())
-					if _, err := tx.ExecContext(ctx, `UPDATE alert_deliveries SET state = ?, detail = ?, done_at = ?
-						WHERE alert_id = ? AND notifier_id = ?`, notify.DeliverySuppressed, detail, *done, heldDown, nid); err != nil {
+		for _, a := range alerts {
+			if a.ID, err = insertAlert(ctx, tx, e.ID, a); err != nil {
+				return err
+			}
+			onlyDegraded := ""
+			if a.Slowness() {
+				onlyDegraded = " AND alert_on_degraded = 1"
+			}
+			notifierIDs, err := queryIDs(ctx, tx, `SELECT id FROM notifiers WHERE enabled = 1`+onlyDegraded+` AND (all_monitors = 1 OR id IN
+				(SELECT notifier_id FROM notifier_monitors WHERE monitor_id = ?)) ORDER BY id`, e.MonitorID)
+			if err != nil {
+				return err
+			}
+			for _, nid := range notifierIDs {
+				state, detail := notify.DeliveryPending, ""
+				var done *int64
+				switch {
+				case inMaintenance && a.Status != string(monitor.StatusUp):
+					state = notify.DeliveryHeld
+				case a.Status == string(monitor.StatusUp):
+					held, err := heldAlertBefore(ctx, tx, nid, e.MonitorID, a.ID)
+					if err != nil {
 						return err
 					}
+					if held != 0 {
+						state, detail = notify.DeliverySuppressed, "recovered during maintenance"
+						done = new(now.UnixMilli())
+						if _, err := tx.ExecContext(ctx, `UPDATE alert_deliveries SET state = ?, detail = ?, done_at = ?
+							WHERE alert_id = ? AND notifier_id = ?`, notify.DeliverySuppressed, detail, *done, held, nid); err != nil {
+							return err
+						}
+					}
 				}
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO alert_deliveries
-				(alert_id, notifier_id, state, next_at, expires_at, detail, done_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				a.ID, nid, state, now.UnixMilli(), now.Add(maxAge).UnixMilli(), detail, done); err != nil {
-				return err
+				if _, err := tx.ExecContext(ctx, `INSERT INTO alert_deliveries
+					(alert_id, notifier_id, state, next_at, expires_at, detail, done_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+					a.ID, nid, state, now.UnixMilli(), now.Add(maxAge).UnixMilli(), detail, done); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -106,11 +113,12 @@ func (s *Store) InsertAlert(ctx context.Context, eventID int64, a notify.Alert, 
 	})
 }
 
-// heldDownAlert returns the down alert a channel holds for a monitor, or 0.
-func heldDownAlert(ctx context.Context, tx *sql.Tx, notifierID, monitorID, before int64) (int64, error) {
+// heldAlertBefore returns the down or degraded alert a channel holds for a
+// monitor, or 0.
+func heldAlertBefore(ctx context.Context, tx *sql.Tx, notifierID, monitorID, before int64) (int64, error) {
 	var id int64
 	err := tx.QueryRowContext(ctx, `SELECT a.id FROM alert_deliveries d JOIN alerts a ON a.id = d.alert_id
-		WHERE d.notifier_id = ? AND a.monitor_id = ? AND a.id < ? AND a.status = 'down' AND a.type = '' AND d.state = ?
+		WHERE d.notifier_id = ? AND a.monitor_id = ? AND a.id < ? AND a.status IN ('down', 'degraded') AND a.type = '' AND d.state = ?
 		ORDER BY a.id DESC LIMIT 1`, notifierID, monitorID, before, notify.DeliveryHeld).Scan(&id)
 	if err == sql.ErrNoRows {
 		return 0, nil
@@ -158,7 +166,7 @@ func (s *Store) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]
 			-- For a recovery: alerts about the outage on this channel, none of which got through.
 			CASE WHEN a.status = 'up' THEN (SELECT COUNT(*) > 0 AND SUM(d2.state = 'sent') = 0
 				FROM alert_deliveries d2 JOIN alerts a2 ON a2.id = d2.alert_id
-				WHERE d2.notifier_id = d.notifier_id AND a2.monitor_id = a.monitor_id AND a2.id < a.id AND a2.status = 'down'
+				WHERE d2.notifier_id = d.notifier_id AND a2.monitor_id = a.monitor_id AND a2.id < a.id AND a2.status IN ('down', 'degraded')
 				AND a2.id > COALESCE((SELECT MAX(a4.id) FROM alerts a4
 					WHERE a4.monitor_id = a.monitor_id AND a4.id < a.id AND a4.status = 'up'), 0)) END
 		FROM alert_deliveries d
@@ -227,11 +235,12 @@ func (s *Store) UpdateDelivery(ctx context.Context, d notify.Delivery) error {
 type HeldAlert struct {
 	AlertID   int64
 	MonitorID int64
+	Status    monitor.Status // down or degraded
 }
 
 // HeldAlerts returns the alerts some channel holds, newest first.
 func (s *Store) HeldAlerts(ctx context.Context) ([]HeldAlert, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT a.id, a.monitor_id FROM alerts a
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT a.id, a.monitor_id, a.status FROM alerts a
 		JOIN alert_deliveries d ON d.alert_id = a.id WHERE d.state = 'held' ORDER BY a.id DESC`)
 	if err != nil {
 		return nil, err
@@ -240,7 +249,7 @@ func (s *Store) HeldAlerts(ctx context.Context) ([]HeldAlert, error) {
 	var out []HeldAlert
 	for rows.Next() {
 		var h HeldAlert
-		if err := rows.Scan(&h.AlertID, &h.MonitorID); err != nil {
+		if err := rows.Scan(&h.AlertID, &h.MonitorID, &h.Status); err != nil {
 			return nil, err
 		}
 		out = append(out, h)

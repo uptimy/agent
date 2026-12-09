@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"math/rand/v2"
+	"strconv"
 	"sync"
 	"time"
 
@@ -20,6 +21,8 @@ type healthcheckRunner struct {
 	current   monitor.Status
 	failures  int // consecutive failed probes
 	successes int // consecutive good probes
+	slow      int // consecutive good probes that were slow (or partial)
+	fast      int // consecutive good probes that weren't
 }
 
 func (r *healthcheckRunner) stop() {
@@ -76,9 +79,12 @@ func (s *Scheduler) CheckNow(id int64) bool {
 	return true
 }
 
-// probe runs one check, records the result and updates the status: down
-// after FailureThreshold consecutive failures, up again after
-// RecoveryThreshold consecutive successes.
+// probe runs one check, records the result and updates the status:
+//   - down after FailureThreshold failures in a row, and back up after
+//     RecoveryThreshold good checks in a row;
+//   - degraded after FailureThreshold slow checks in a row (over
+//     degraded_latency_ms, or only some replicas ready), and up again after
+//     RecoveryThreshold fast ones.
 func (s *Scheduler) probe(ctx context.Context, r *healthcheckRunner, m monitor.Monitor) {
 	c := *m.Check
 	start := time.Now()
@@ -106,28 +112,76 @@ func (s *Scheduler) probe(ctx context.Context, r *healthcheckRunner, m monitor.M
 	s.hub.Publish(events.Message{Type: "result", MonitorID: m.ID, Data: res})
 	s.countCheck(m.ID, res.OK, latency, start)
 
+	slowBy := ""
+	switch {
+	case !res.OK:
+	case out.Partial:
+		slowBy = res.Message // "1/3 ready"
+	case c.Config.DegradedLatencyMS > 0 && res.LatencyMS > int64(c.Config.DegradedLatencyMS):
+		slowBy = "slow: " + formatMS(res.LatencyMS) + ", over " + formatMS(int64(c.Config.DegradedLatencyMS))
+	}
+
 	r.mu.Lock()
 	prev := r.current
-	next := prev
-	if res.OK {
-		r.failures = 0
-		r.successes++
-		// Once down, it takes RecoveryThreshold good probes in a row to be
-		// up again; from pending, the first good one will do.
-		if prev != monitor.StatusDown || r.successes >= c.RecoveryThreshold {
-			next = monitor.StatusUp
-		}
-	} else {
-		r.successes = 0
-		r.failures++
-		if r.failures >= c.FailureThreshold {
-			next = monitor.StatusDown
-		}
-	}
+	next := nextStatus(r, c, prev, res.OK, slowBy != "")
 	r.current = next
 	r.mu.Unlock()
 
-	if record, alert := changed(prev, next); record {
-		s.recordTransition(m, next, res.Message, alert)
+	message := res.Message
+	if next == monitor.StatusDegraded {
+		message = slowBy
 	}
+	if record, _ := changed(prev, next); record {
+		s.recordTransition(m, prev, next, message)
+	}
+}
+
+// nextStatus counts one check and returns the status it leads to. r.mu is
+// held.
+func nextStatus(r *healthcheckRunner, c monitor.Check, prev monitor.Status, ok, slow bool) monitor.Status {
+	if !ok {
+		r.successes, r.slow, r.fast = 0, 0, 0
+		r.failures++
+		if r.failures >= c.FailureThreshold {
+			return monitor.StatusDown
+		}
+		return prev
+	}
+	r.failures = 0
+	r.successes++
+	if slow {
+		r.slow, r.fast = r.slow+1, 0
+	} else {
+		r.fast, r.slow = r.fast+1, 0
+	}
+	switch prev {
+	case monitor.StatusDown:
+		// Once down, it takes RecoveryThreshold good checks in a row to be
+		// working again, degraded if this one was slow.
+		if r.successes < c.RecoveryThreshold {
+			return prev
+		}
+		if slow {
+			return monitor.StatusDegraded
+		}
+		return monitor.StatusUp
+	case monitor.StatusDegraded:
+		if r.fast >= c.RecoveryThreshold {
+			return monitor.StatusUp
+		}
+		return prev
+	default: // pending or up: the first good check will do
+		if r.slow >= c.FailureThreshold {
+			return monitor.StatusDegraded
+		}
+		return monitor.StatusUp
+	}
+}
+
+// formatMS is a latency the way the UI shows it: 278 ms, 1.8 s.
+func formatMS(ms int64) string {
+	if ms < 1000 {
+		return strconv.FormatInt(ms, 10) + " ms"
+	}
+	return strconv.FormatFloat(float64(ms)/1000, 'f', 1, 64) + " s"
 }

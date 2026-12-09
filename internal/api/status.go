@@ -97,7 +97,7 @@ func (s *Server) publicStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	names := map[int64]string{}
 	bySection := map[string][]publicMonitor{}
-	anyDown := false
+	anyDown, anyDegraded := false, false
 	for _, m := range statuspage.Ordered(monitors) {
 		if !m.Public {
 			continue
@@ -116,6 +116,7 @@ func (s *Server) publicStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		pm.InMaintenance = s.publicMaintenanceCovers(m.ID)
 		anyDown = anyDown || (pm.Status == monitor.StatusDown && !pm.InMaintenance)
+		anyDegraded = anyDegraded || (pm.Status == monitor.StatusDegraded && !pm.InMaintenance)
 		sec := settings.SectionOf(m)
 		bySection[sec] = append(bySection[sec], pm)
 	}
@@ -140,7 +141,8 @@ func (s *Server) publicStatus(w http.ResponseWriter, r *http.Request) {
 	// Events are newest first. Show every "down", and an "up" only when it
 	// ends an outage; the first successful check after startup isn't news.
 	// Walking newest→oldest, an up is a recovery if the next older
-	// up/down event for that monitor is a down.
+	// up/down event for that monitor is a down. Degraded counts as up here:
+	// the page shows outages, and a monitor's current Degraded.
 	changes := []publicEvent{}
 	if !settings.ShowEvents {
 		events = nil
@@ -148,6 +150,9 @@ func (s *Server) publicStatus(w http.ResponseWriter, r *http.Request) {
 	pendingUp := map[int64]int{} // monitor → index of an up awaiting its predecessor
 	for _, e := range events {
 		name, ok := names[e.MonitorID]
+		if e.Status == monitor.StatusDegraded {
+			e.Status = monitor.StatusUp
+		}
 		if !ok || (e.Status != monitor.StatusDown && e.Status != monitor.StatusUp) {
 			continue
 		}
@@ -200,7 +205,7 @@ func (s *Server) publicStatus(w http.ResponseWriter, r *http.Request) {
 		"logos":        logos,
 		"accent_color": settings.AccentColor,
 		"website_url":  settings.WebsiteURL,
-		"overall":      overallStatus(anyDown, published, notices),
+		"overall":      overallStatus(anyDown, anyDegraded, published, notices),
 		"maintenance":  notices,
 		"sections":     sections,
 		"announcement": announcement,
@@ -214,8 +219,8 @@ func (s *Server) publicStatus(w http.ResponseWriter, r *http.Request) {
 // pages: a critical or high incident is an outage (it was reported on
 // purpose, maintenance or not); so is a monitor that's down outside its
 // announced maintenance; then maintenance in progress; then any other open
-// incident is "degraded".
-func overallStatus(anyDown bool, incidents []publicIncident, maintenance []publicMaintenance) string {
+// incident, or a degraded monitor, is "degraded".
+func overallStatus(anyDown, anyDegraded bool, incidents []publicIncident, maintenance []publicMaintenance) string {
 	major, open := false, false
 	for _, inc := range incidents {
 		if inc.ResolvedAt != nil {
@@ -234,7 +239,7 @@ func overallStatus(anyDown bool, incidents []publicIncident, maintenance []publi
 			return "maintenance"
 		}
 	}
-	if open {
+	if open || anyDegraded {
 		return "degraded"
 	}
 	return "operational"
@@ -248,13 +253,15 @@ func (s *Server) pageOverall(ctx context.Context) (string, error) {
 		return "", err
 	}
 	names := map[int64]string{}
-	anyDown := false
+	anyDown, anyDegraded := false, false
 	for _, m := range monitors {
 		if !m.Public {
 			continue
 		}
 		names[m.ID] = m.PublicName()
-		anyDown = anyDown || (s.Scheduler.Status(m) == monitor.StatusDown && !s.publicMaintenanceCovers(m.ID))
+		st, inMaintenance := s.Scheduler.Status(m), s.publicMaintenanceCovers(m.ID)
+		anyDown = anyDown || (st == monitor.StatusDown && !inMaintenance)
+		anyDegraded = anyDegraded || (st == monitor.StatusDegraded && !inMaintenance)
 	}
 	posted, err := s.Store.ListIncidents(ctx, time.Now())
 	if err != nil {
@@ -264,7 +271,7 @@ func (s *Server) pageOverall(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return overallStatus(anyDown, publicIncidents(posted, names), notices), nil
+	return overallStatus(anyDown, anyDegraded, publicIncidents(posted, names), notices), nil
 }
 
 // publicIncidents is what the page shows of posted incidents: open and
