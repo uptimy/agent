@@ -393,6 +393,53 @@ var migrationNotes = map[int]func(context.Context, *sql.Tx) ([]string, error){
 	},
 }
 
+// CheckSnapshot tells whether the file at path is an Uptimy Agent database
+// this version can open: intact, and not from a newer version.
+func CheckSnapshot(ctx context.Context, path string) error {
+	if _, err := os.Stat(path); err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var check string
+	if err := db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check); err != nil {
+		return fmt.Errorf("not a readable SQLite database: %w", err)
+	}
+	if check != "ok" {
+		return fmt.Errorf("the database is damaged: %s", check)
+	}
+	var version int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	var tables int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('users', 'monitors')").Scan(&tables); err != nil {
+		return err
+	}
+	switch {
+	case version <= 0 || tables != 2: // both since the first migration
+		return errors.New("not an Uptimy Agent database")
+	case version > len(migrations):
+		return fmt.Errorf("the snapshot is from a newer version of Uptimy Agent (schema %d, this version knows %d); restore it with that version", version, len(migrations))
+	}
+	return nil
+}
+
+// EndSessions signs everyone out of the database at path: for a restored
+// snapshot, whose sessions include ones signed out since it was taken.
+func EndSessions(ctx context.Context, path string) error {
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.ExecContext(ctx, "DELETE FROM sessions")
+	return err
+}
+
 func (s *Store) migrate(ctx context.Context) error {
 	var version int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {

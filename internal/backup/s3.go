@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
@@ -70,9 +71,65 @@ func (s *S3) CreateBucket(ctx context.Context) error {
 	return s.do(req, emptySHA256)
 }
 
-// Get downloads an object; for tests and restores.
-func (s *S3) Get(ctx context.Context, key string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.objectURL(key), nil)
+// Download writes an object to path, replacing any file there.
+func (s *S3) Download(ctx context.Context, key, path string) error {
+	resp, err := s.get(ctx, s.objectURL(key))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec // G304: a path the restore command chose
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(f, resp.Body); err != nil {
+		f.Close()
+		return fmt.Errorf("download %s: %w", key, err)
+	}
+	return f.Close()
+}
+
+// Latest returns the key of the newest snapshot under Prefix, or "" when
+// there is none. Snapshot names sort by the time they were taken.
+func (s *S3) Latest(ctx context.Context) (string, error) {
+	var latest, token string
+	for {
+		q := url.Values{"list-type": {"2"}, "prefix": {s.Prefix + prefix}}
+		if token != "" {
+			q.Set("continuation-token", token)
+		}
+		resp, err := s.get(ctx, strings.TrimRight(s.Endpoint, "/")+"/"+uriEncode(s.Bucket)+"?"+canonicalQuery(q))
+		if err != nil {
+			return "", err
+		}
+		var page struct {
+			Contents []struct {
+				Key string
+			}
+			IsTruncated           bool
+			NextContinuationToken string
+		}
+		err = xml.NewDecoder(resp.Body).Decode(&page)
+		resp.Body.Close()
+		if err != nil {
+			return "", fmt.Errorf("list %s: %w", s.Bucket, err)
+		}
+		for _, o := range page.Contents {
+			name := strings.TrimPrefix(o.Key, s.Prefix)
+			if !strings.Contains(name, "/") && strings.HasSuffix(name, suffix) && o.Key > latest {
+				latest = o.Key
+			}
+		}
+		if !page.IsTruncated || page.NextContinuationToken == "" {
+			return latest, nil
+		}
+		token = page.NextContinuationToken
+	}
+}
+
+// get sends a signed GET and returns the response when it's a 200.
+func (s *S3) get(ctx context.Context, u string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -81,11 +138,11 @@ func (s *S3) Get(ctx context.Context, key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
 		return nil, responseError(resp)
 	}
-	return io.ReadAll(resp.Body)
+	return resp, nil
 }
 
 func (s *S3) objectURL(key string) string {

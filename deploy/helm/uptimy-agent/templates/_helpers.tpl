@@ -26,3 +26,29 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
 {{- end -}}
+
+{{/* S3_* env for the snapshot bucket, in the agent and the restore init container. */}}
+{{- define "uptimy-agent.s3Env" -}}
+            {{- with .Values.snapshots.s3 }}
+            {{- if .bucket }}
+            {{- if not .existingSecret }}{{ fail "snapshots.s3.existingSecret is required: a Secret with S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY" }}{{ end }}
+            {{- if not .endpoint }}{{ fail "snapshots.s3.endpoint is required" }}{{ end }}
+            - name: S3_ENDPOINT
+              value: {{ .endpoint | quote }}
+            - name: S3_BUCKET
+              value: {{ .bucket | quote }}
+            {{- with .region }}
+            - name: S3_REGION
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .prefix }}
+            - name: S3_PREFIX
+              value: {{ . | quote }}
+            {{- end }}
+            - name: S3_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: {{ .existingSecret }}, key: S3_ACCESS_KEY_ID } }
+            - name: S3_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: {{ .existingSecret }}, key: S3_SECRET_ACCESS_KEY } }
+            {{- end }}
+            {{- end }}
+{{- end }}
