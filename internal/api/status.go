@@ -133,48 +133,27 @@ func (s *Server) publicStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	events, err := s.Store.ListEvents(r.Context(), 0, 200)
-	if err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	// Events are newest first. Show every "down", and an "up" only when it
-	// ends an outage; the first successful check after startup isn't news.
-	// Walking newest→oldest, an up is a recovery if the next older
-	// up/down event for that monitor is a down. Degraded counts as up here:
-	// the page shows outages, and a monitor's current Degraded.
-	changes := []publicEvent{}
-	if !settings.ShowEvents {
-		events = nil
-	}
-	pendingUp := map[int64]int{} // monitor → index of an up awaiting its predecessor
-	for _, e := range events {
-		name, ok := names[e.MonitorID]
-		if e.Status == monitor.StatusDegraded {
-			e.Status = monitor.StatusUp
-		}
-		if !ok || (e.Status != monitor.StatusDown && e.Status != monitor.StatusUp) {
-			continue
-		}
-		if i, ok := pendingUp[e.MonitorID]; ok && e.Status == monitor.StatusUp {
-			changes[i].Status = "" // previous event was up too: not a recovery
-		}
-		delete(pendingUp, e.MonitorID)
-		changes = append(changes, publicEvent{Monitor: name, Status: e.Status, Time: e.Time})
-		if e.Status == monitor.StatusUp {
-			pendingUp[e.MonitorID] = len(changes) - 1
-		}
-	}
-	for _, i := range pendingUp {
-		changes[i].Status = "" // no older down: first check, not a recovery
-	}
+	// Outages and their recoveries, newest first. A recovery to Degraded is
+	// shown as up: the page shows outages, and a monitor's current Degraded.
 	shown := []publicEvent{}
-	for _, inc := range changes {
-		if inc.Status != "" {
-			shown = append(shown, inc)
+	if settings.ShowEvents {
+		events, err := s.Store.ListOutageEvents(r.Context(), 200)
+		if err != nil {
+			s.internalError(w, r, err)
+			return
 		}
-		if len(shown) == 20 {
-			break
+		for _, e := range events {
+			name, ok := names[e.MonitorID]
+			if !ok {
+				continue
+			}
+			if e.Status == monitor.StatusDegraded {
+				e.Status = monitor.StatusUp
+			}
+			shown = append(shown, publicEvent{Monitor: name, Status: e.Status, Time: e.Time})
+			if len(shown) == 20 {
+				break
+			}
 		}
 	}
 

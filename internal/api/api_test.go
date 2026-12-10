@@ -235,8 +235,14 @@ func TestStatusPageShowsOnlyRealRecoveries(t *testing.T) {
 	ctx := context.Background()
 	m := createTCP(t, st, "API", "x:1", monitor.SourceUI)
 	base := time.Now().Add(-time.Hour)
-	for i, s := range []monitor.Status{monitor.StatusUp, monitor.StatusDown, monitor.StatusUp} {
-		st.InsertEvent(ctx, monitor.Event{MonitorID: m.ID, Time: base.Add(time.Duration(i) * time.Minute), Status: s})
+	// Back from down (via a pause) to degraded, then flapping around the
+	// degraded threshold more often than the page's event limit.
+	statuses := []monitor.Status{monitor.StatusUp, monitor.StatusDown, monitor.StatusPaused, monitor.StatusDegraded}
+	for range 150 {
+		statuses = append(statuses, monitor.StatusUp, monitor.StatusDegraded)
+	}
+	for i, s := range statuses {
+		st.InsertEvent(ctx, monitor.Event{MonitorID: m.ID, Time: base.Add(time.Duration(i) * time.Second), Status: s})
 	}
 	code, body := c.do("GET", "/api/status", nil)
 	if code != 200 {

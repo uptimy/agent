@@ -954,7 +954,7 @@ func (s *Syncer) healthcheckStatus(ctx context.Context, r monitor.Result) (strin
 		return "", time.Time{}, err
 	}
 	if ok && next.Before(decided) {
-		decided = next.Add(-time.Millisecond)
+		decided = next // inclusive: this one's change can share the next start's millisecond
 	}
 	status, since, _, err := s.Store.StatusAt(ctx, r.MonitorID, decided)
 	if err != nil {

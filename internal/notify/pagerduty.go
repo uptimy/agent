@@ -30,17 +30,30 @@ func init() {
 			return nil
 		},
 		Send: func(ctx context.Context, s *Sender, c Config, a Alert) error {
-			// One incident per monitor: the dedup key ties the trigger to its
-			// resolve, and repeated triggers to the same incident.
+			// One incident per monitor for outages, and its own for slowness:
+			// a down trigger folded into an open low-urgency degraded incident
+			// would page nobody. The dedup key ties a trigger to its resolve,
+			// and repeated triggers to the same incident.
 			key := "uptimy-agent/" + strconv.FormatInt(a.MonitorID, 10)
 			if a.Test {
 				key = "uptimy-agent/test"
 			}
-			action := "trigger"
-			if a.Status == "up" {
-				action = "resolve"
+			slowKey := key + "/degraded"
+			switch a.Status {
+			case "up":
+				// Back up resolves both: resolving one that isn't open is a
+				// no-op, and a "still degraded" recovery is followed by a new
+				// degraded trigger.
+				for _, k := range []string{key, slowKey} {
+					if err := s.PostJSON(ctx, pagerDutyURL, pagerDutyEvent(c, a, k, "resolve")); err != nil {
+						return err
+					}
+				}
+				return nil
+			case "degraded":
+				key = slowKey
 			}
-			if err := s.PostJSON(ctx, pagerDutyURL, pagerDutyEvent(c, a, key, action)); err != nil {
+			if err := s.PostJSON(ctx, pagerDutyURL, pagerDutyEvent(c, a, key, "trigger")); err != nil {
 				return err
 			}
 			// A test shouldn't leave an incident open for someone to close.

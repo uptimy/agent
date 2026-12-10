@@ -118,6 +118,22 @@ func (s *Store) ListEvents(ctx context.Context, monitorID int64, limit int) ([]m
 	}
 	q += " ORDER BY ts DESC, id DESC LIMIT ?"
 	args = append(args, limit)
+	return s.queryEvents(ctx, q, args...)
+}
+
+// ListOutageEvents returns the newest outages and their recoveries, newest
+// first: every down, and the up or degraded right after one (pauses
+// between don't count). Slowness (up ↔ degraded) is left out before the
+// limit, so a monitor flapping around its threshold can't push outages out.
+func (s *Store) ListOutageEvents(ctx context.Context, limit int) ([]monitor.Event, error) {
+	return s.queryEvents(ctx, `SELECT id, monitor_id, ts, status, message FROM
+		(SELECT *, LAG(status) OVER (PARTITION BY monitor_id ORDER BY ts, id) AS prev
+			FROM events WHERE status IN ('up', 'degraded', 'down'))
+		WHERE status = 'down' OR prev = 'down'
+		ORDER BY ts DESC, id DESC LIMIT ?`, limit)
+}
+
+func (s *Store) queryEvents(ctx context.Context, q string, args ...any) ([]monitor.Event, error) {
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err

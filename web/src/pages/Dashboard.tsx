@@ -153,10 +153,11 @@ function KindSection({
   );
 }
 
-type Tone = "up" | "down" | "paused" | "info";
+type Tone = "up" | "degraded" | "down" | "paused" | "info";
 
 const tones: Record<Tone, { hover: string; icon: string; badge: string }> = {
   up: { hover: "hover:border-up", icon: "text-up", badge: "bg-up/15 text-up" },
+  degraded: { hover: "hover:border-degraded", icon: "text-degraded", badge: "bg-degraded/15 text-degraded" },
   down: { hover: "hover:border-down", icon: "text-down", badge: "bg-down/15 text-down" },
   paused: { hover: "hover:border-paused", icon: "text-paused", badge: "bg-paused/15 text-paused" },
   info: { hover: "hover:border-sky-500", icon: "text-sky-500", badge: "bg-sky-500/15 text-sky-600 dark:text-sky-400" },
@@ -191,8 +192,8 @@ function Summary({ healthchecks, heartbeats }: { healthchecks: HealthcheckSummar
         : "Nothing checked yet",
       icon: HeartPulse,
       to: "/healthchecks",
-      tone: hc.down ? "down" : "up",
-      badge: hc.down ? "Review" : healthchecks.length ? "Healthy" : "Empty",
+      tone: hc.down ? "down" : hc.degraded ? "degraded" : "up",
+      badge: hc.down ? "Review" : hc.degraded ? "Degraded" : healthchecks.length ? "Healthy" : "Empty",
     },
     {
       title: heartbeats.length === 1 ? "Heartbeat" : "Heartbeats",
@@ -231,7 +232,7 @@ function Summary({ healthchecks, heartbeats }: { healthchecks: HealthcheckSummar
     <section>
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border xl:grid-cols-4">
         {cards.map((c) => {
-          const attention = c.tone === "down" || c.tone === "paused";
+          const attention = c.tone !== "up" && c.tone !== "info";
           return (
             <Link key={c.to} to={c.to} className="min-w-0 bg-card px-4 py-3 transition-colors hover:bg-nav-hover">
               <dt className="truncate text-xs font-semibold tracking-wide text-muted-foreground uppercase">

@@ -39,9 +39,6 @@ const (
 	StatusDegraded Status = "degraded"
 )
 
-// Working reports whether s counts as up: up or degraded.
-func (s Status) Working() bool { return s == StatusUp || s == StatusDegraded }
-
 // Source records where a monitor was defined.
 const (
 	SourceUI   = "ui"

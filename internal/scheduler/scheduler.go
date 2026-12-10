@@ -6,6 +6,7 @@ package scheduler
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -189,8 +190,10 @@ func (s *Scheduler) recordTransition(m monitor.Monitor, prev, next monitor.Statu
 		}
 		inMaintenance := s.InMaintenance(m.ID)
 		e, err = s.store.InsertEventAlert(ctx, e, alerts, inMaintenance, s.alerts.MaxAge)
-		if inMaintenance && next != monitor.StatusUp {
-			s.log.Info("alert held for maintenance", "monitor", m.Name, "status", next)
+		// Recoveries go out; down and degraded alerts wait for the window
+		// (down → degraded: "back up" is sent, "degraded" held).
+		if held := slices.DeleteFunc(slices.Clone(statuses), func(st monitor.Status) bool { return st == monitor.StatusUp }); inMaintenance && len(held) > 0 {
+			s.log.Info("alert held for maintenance", "monitor", m.Name, "held", held)
 		}
 	} else {
 		e, err = s.store.InsertEvent(ctx, e)

@@ -25,7 +25,7 @@ import (
 // whose down or degraded alert a channel is still holding for maintenance
 // is news to nobody: both are suppressed on that channel, unless the
 // channel heard of the problem before the window (degraded, then down in
-// maintenance), so it still needs the recovery.
+// maintenance) and the monitor is back to up: it still needs that recovery.
 func (s *Store) InsertEventAlert(ctx context.Context, e monitor.Event, alerts []notify.Alert, inMaintenance bool, maxAge time.Duration) (monitor.Event, error) {
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
@@ -63,7 +63,9 @@ func (s *Store) InsertEventAlert(ctx context.Context, e monitor.Event, alerts []
 							return err
 						}
 						suppressed := "recovered during maintenance"
-						if !heard {
+						// Back up but degraded is for those who heard of the
+						// outage; the held degraded alert says the rest.
+						if !heard || a.StillDegraded {
 							state, detail = notify.DeliverySuppressed, suppressed
 							done = new(now.UnixMilli())
 						}

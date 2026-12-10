@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -310,6 +311,47 @@ func TestRecoveryAfterADegradedAlertGotThrough(t *testing.T) {
 	f.waitState(up, "pagerduty", notify.DeliverySent)
 	if got := s.received(); len(got) != 2 || got[1].Status != "up" {
 		t.Fatalf("sent %+v, want degraded, then up", got)
+	}
+}
+
+// Degraded before the window, then down and back to degraded in it: the
+// channel never heard of the outage, so "back up, but degraded" isn't sent
+// (it would resolve an incident the held degraded alert then reopens).
+func TestStillDegradedRecoveryOfAHeldOutageIsSuppressed(t *testing.T) {
+	f := newFixture(t)
+	s := newSink(t)
+	n := f.channel("pagerduty", s.URL)
+	n.AlertOnDegraded = true
+	if _, err := f.st.UpdateNotifier(context.Background(), n); err != nil {
+		t.Fatal(err)
+	}
+	f.waitState(f.alert(monitor.StatusDegraded, false, time.Hour), "pagerduty", notify.DeliverySent)
+	down := f.alert(monitor.StatusDown, true, time.Hour)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	back, err := f.st.InsertEventAlert(context.Background(),
+		monitor.Event{MonitorID: f.monitor.ID, Time: now, Status: monitor.StatusDegraded},
+		[]notify.Alert{
+			{MonitorID: f.monitor.ID, MonitorName: "web", Kind: "healthcheck", Status: "up", Previous: "down", StillDegraded: true, Time: now},
+			{MonitorID: f.monitor.ID, MonitorName: "web", Kind: "healthcheck", Status: "degraded", Previous: "down", Time: now},
+		}, true, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.d.Wake()
+	f.waitState(down, "pagerduty", notify.DeliverySuppressed)
+	all, err := f.st.EventDeliveries(context.Background(), []int64{back.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var states []notify.DeliveryState
+	for _, d := range all[back.ID] {
+		states = append(states, d.State)
+	}
+	if len(states) != 2 || !slices.Contains(states, notify.DeliverySuppressed) || !slices.Contains(states, notify.DeliveryHeld) {
+		t.Fatalf("back up but degraded: %v, want the recovery suppressed and the degraded alert held", states)
+	}
+	if got := s.received(); len(got) != 1 {
+		t.Fatalf("sent %+v, want only the first degraded alert", got)
 	}
 }
 
