@@ -37,21 +37,52 @@ func Restore(ctx context.Context, dbPath, src string, s3 *S3, now time.Time) (st
 	_ = os.Remove(tmp + "-wal")
 	_ = os.Remove(tmp + "-shm")
 
+	// The database and its -wal and -shm files move aside together, the
+	// sidecars even without a database: a leftover WAL would otherwise be
+	// replayed over the snapshot.
 	aside := ""
-	if _, err := os.Stat(dbPath); err == nil {
-		aside = dbPath + ".before-restore-" + now.UTC().Format("20060102T150405Z")
-		for _, ext := range []string{"", "-wal", "-shm"} {
-			if err := os.Rename(dbPath+ext, aside+ext); err != nil && !errors.Is(err, os.ErrNotExist) {
+	exts := []string{"", "-wal", "-shm"}
+	for _, ext := range exts {
+		if _, err := os.Stat(dbPath + ext); err == nil {
+			aside = asideName(dbPath, now)
+			break
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	if aside != "" {
+		var moved []string
+		for _, ext := range exts {
+			err := os.Rename(dbPath+ext, aside+ext)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				for _, m := range moved { // put back what moved, so the database stays whole
+					_ = os.Rename(aside+m, dbPath+m)
+				}
 				return "", fmt.Errorf("move the current database aside: %w", err)
 			}
+			moved = append(moved, ext)
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", err
 	}
 	if err := os.Rename(tmp, dbPath); err != nil {
 		return aside, err
 	}
 	return aside, nil
+}
+
+// asideName is where the current database is kept: by the time, to the
+// millisecond, and never a name that's taken.
+func asideName(dbPath string, now time.Time) string {
+	t := now.UTC().Truncate(time.Millisecond)
+	for {
+		name := dbPath + ".before-restore-" + t.Format("20060102T150405.000Z")
+		if _, err := os.Lstat(name); errors.Is(err, os.ErrNotExist) {
+			return name
+		}
+		t = t.Add(time.Millisecond)
+	}
 }
 
 func copyFile(src, dst string) error {

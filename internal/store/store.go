@@ -415,8 +415,12 @@ func CheckSnapshot(ctx context.Context, path string) error {
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
+	var tables int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('users', 'monitors')").Scan(&tables); err != nil {
+		return err
+	}
 	switch {
-	case version == 0:
+	case version <= 0 || tables != 2: // both since the first migration
 		return errors.New("not an Uptimy Agent database")
 	case version > len(migrations):
 		return fmt.Errorf("the snapshot is from a newer version of Uptimy Agent (schema %d, this version knows %d); restore it with that version", version, len(migrations))

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -215,10 +216,22 @@ func TestRestoreRefusesBadSnapshots(t *testing.T) {
 	if err := os.WriteFile(garbage, []byte(strings.Repeat("not a database ", 500)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	empty := filepath.Join(t.TempDir(), "empty.db")
-	if s, err := sql.Open("sqlite", "file:"+empty); err == nil {
-		_, _ = s.Exec("CREATE TABLE x (y)")
-		s.Close()
+	other := func(version int) string {
+		path := filepath.Join(t.TempDir(), "other.db")
+		db, err := sql.Open("sqlite", "file:"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(fmt.Sprintf("CREATE TABLE x (y); PRAGMA user_version = %d", version)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	negative := snapshotOf(t, st, nil)
+	if db, err := sql.Open("sqlite", "file:"+negative); err == nil {
+		_, _ = db.Exec("PRAGMA user_version = -1")
+		db.Close()
 	}
 
 	current, cur := agentWith(t, "current")
@@ -227,7 +240,9 @@ func TestRestoreRefusesBadSnapshots(t *testing.T) {
 	for src, want := range map[string]string{
 		newer:                             "newer version",
 		garbage:                           "not a readable SQLite database",
-		empty:                             "not an Uptimy Agent database",
+		other(0):                          "not an Uptimy Agent database",
+		other(12):                         "not an Uptimy Agent database",
+		negative:                          "not an Uptimy Agent database",
 		filepath.Join(dataDir, "nope.db"): "no snapshot file",
 	} {
 		code, out := runRestore(t, dataDir, src)
@@ -246,5 +261,44 @@ func TestRestoreUsage(t *testing.T) {
 		if code, _ := runRestore(t, t.TempDir(), args...); code != 2 {
 			t.Errorf("restore %v: %d, want 2", args, code)
 		}
+	}
+}
+
+// A WAL left without its database (an unclean stop, then the database
+// deleted to restore) is moved aside, not replayed over the snapshot.
+func TestRestoreMovesAStrayWALAside(t *testing.T) {
+	_, st := agentWith(t, "web")
+	snap := snapshotOf(t, st, nil)
+	dataDir := t.TempDir()
+	wal := filepath.Join(dataDir, "uptimy-agent.db-wal")
+	if err := os.WriteFile(wal, []byte("frames of another database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := runRestore(t, dataDir, snap); code != 0 {
+		t.Fatalf("restore: %d %s", code, out)
+	}
+	if _, err := os.Stat(wal); !os.IsNotExist(err) {
+		t.Fatalf("the stray WAL is still next to the restored database: %v", err)
+	}
+	if aside, _ := filepath.Glob(filepath.Join(dataDir, "uptimy-agent.db.before-restore-*-wal")); len(aside) != 1 {
+		t.Fatalf("stray WAL kept as %v", aside)
+	}
+	checkRestored(t, dataDir, "web")
+}
+
+// Restores in quick succession each keep the database they replaced.
+func TestRestoresKeepEachReplacedDatabase(t *testing.T) {
+	_, st := agentWith(t, "web")
+	snap := snapshotOf(t, st, nil)
+	current, cur := agentWith(t, "current")
+	cur.Close()
+	dataDir := filepath.Dir(current)
+	for range 3 {
+		if code, out := runRestore(t, dataDir, snap); code != 0 {
+			t.Fatalf("restore: %d %s", code, out)
+		}
+	}
+	if aside, _ := filepath.Glob(current + ".before-restore-*[0-9]Z"); len(aside) != 3 {
+		t.Fatalf("kept %v, want 3", aside)
 	}
 }
