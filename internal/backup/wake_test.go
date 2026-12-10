@@ -33,7 +33,7 @@ func TestFailedManualSnapshotIsRetriedSoon(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { s.Run(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done }) // before retryAfter is put back
+	t.Cleanup(func() { cancel(); <-done })                            // before retryAfter is put back
 	waitFor(t, func() bool { return len(s.Status().Snapshots) == 1 }) // the first one, at startup
 
 	db.failing.Store(true)
