@@ -65,7 +65,7 @@ To roll back to a particular snapshot instead, scale the agent to zero and run t
 
 Snapshots lose whatever changed since the last one. To lose only seconds, run [Litestream](https://litestream.io) next to the agent: it streams every change to the database to the bucket, and restores it from there.
 
-With Helm, set `litestream.enabled: true` alongside `snapshots.s3`. The chart adds a Litestream sidecar that replicates to the same bucket under `<prefix>/litestream`, with the same keys, and an init container that restores the database from that replica whenever the pod starts on a volume without one. Use it instead of `restore.fromLatest`; the chart refuses both. Snapshots carry on as before, as restore points you can pick.
+With Helm, set `litestream.enabled: true` alongside `snapshots.s3`. The chart adds a Litestream sidecar that replicates to the same bucket under `<prefix>/litestream` (`litestream` without a prefix), with the same keys, and an init container that restores the database from that replica whenever the pod starts on a volume without one. Use it instead of `restore.fromLatest`; the chart refuses both. Snapshots carry on as before, as restore points you can pick.
 
 Elsewhere, point Litestream at the agent's database (`DATA_DIR/uptimy-agent.db`):
 
@@ -85,7 +85,7 @@ with the keys in `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY`.
 
 The agent already uses the SQLite settings Litestream asks for (WAL, a 5 second busy timeout, `synchronous=NORMAL`), and leaves checkpointing to SQLite's default, which Litestream works with. CI runs a drill with Litestream 0.5.18: about 20 MB written through many checkpoints and a snapshot while it replicates, then the replica restored and compared row for row.
 
-With Litestream on, restore from its replica (`litestream restore`, or the chart's init container on an empty volume). To go back to a snapshot instead, stop Litestream too, delete its replica in the bucket (everything under `<prefix>/litestream/`), run `uptimy-agent restore`, and start Litestream again: it then starts a new replica from the restored database. A replica left in place is ahead of the restored database, and Litestream would not replicate over it. The restore also removes Litestream's local state (`.uptimy-agent.db-litestream`).
+With Litestream on, restore from its replica (`litestream restore /data/uptimy-agent.db` with its config, or the chart's init container on an empty volume). To go back to a snapshot instead, stop the agent and Litestream, run `uptimy-agent restore`, and once that succeeds delete Litestream's replica in the bucket (everything under `<prefix>/litestream/`, or `litestream/` without a prefix) before starting Litestream again: it then starts a new replica from the restored database. A replica left in place is ahead of the restored database, and Litestream would not replicate over it. The restore also removes Litestream's local state (`.uptimy-agent.db-litestream`).
 
 ## Keep them private
 
