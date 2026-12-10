@@ -85,7 +85,14 @@ with the keys in `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY`.
 
 The agent already uses the SQLite settings Litestream asks for (WAL, a 5 second busy timeout, `synchronous=NORMAL`), and leaves checkpointing to SQLite's default, which Litestream works with. CI runs a drill with Litestream 0.5.18: about 20 MB written through many checkpoints and a snapshot while it replicates, then the replica restored and compared row for row.
 
-With Litestream on, restore from its replica (`litestream restore /data/uptimy-agent.db` with its config, or the chart's init container on an empty volume). To go back to a snapshot instead, stop the agent and Litestream, run `uptimy-agent restore`, and once that succeeds delete Litestream's replica in the bucket (everything under `<prefix>/litestream/`, or `litestream/` without a prefix) before starting Litestream again: it then starts a new replica from the restored database. A replica left in place is ahead of the restored database, and Litestream would not replicate over it. The restore also removes Litestream's local state (`.uptimy-agent.db-litestream`).
+With Litestream on, restore from its replica. On an empty volume the chart's init container does it. Otherwise stop the agent and Litestream, restore the replica to a separate file, and install that with `uptimy-agent restore`, which keeps the current database aside and removes Litestream's local state (`.uptimy-agent.db-litestream`):
+
+```sh
+litestream restore -o /data/from-replica.db /data/uptimy-agent.db
+uptimy-agent restore /data/from-replica.db
+```
+
+To go back to a snapshot instead, stop the agent and Litestream, run `uptimy-agent restore` with the snapshot, and once that succeeds delete Litestream's replica: every object under the replica `path` in Litestream's config (with the chart, in its `…-litestream` ConfigMap, such as `uptimy-agent-litestream`). Then start Litestream again, and it starts a new replica from the restored database. A replica left in place is ahead of the restored database, and Litestream would not replicate over it.
 
 ## Keep them private
 
