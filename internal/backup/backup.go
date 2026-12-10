@@ -26,8 +26,9 @@ const (
 	prefix  = "uptimy-agent-"
 	suffix  = ".db"
 	partial = ".partial"
-	// uploaded marks a snapshot that's in the bucket: an empty file next
-	// to it, so it survives a restart.
+	// uploaded marks a snapshot that's in the bucket: a file next to it
+	// naming where it went, so it survives a restart and a snapshot isn't
+	// taken as uploaded after a move to another bucket.
 	uploaded = ".uploaded"
 	// stamp names a snapshot by when it was taken, to the millisecond, so
 	// names sort by age and two taken in one second don't collide.
@@ -181,7 +182,7 @@ func (s *Snapshotter) upload(ctx context.Context, snap Snapshot) error {
 	if err := s.S3.Upload(ctx, s.S3.Key(snap.File), path); err != nil {
 		return fmt.Errorf("uploading %s: %w", snap.File, err)
 	}
-	if err := os.WriteFile(path+uploaded, nil, 0o600); err != nil {
+	if err := os.WriteFile(path+uploaded, []byte(s.destination(snap.File)), 0o600); err != nil {
 		return err
 	}
 	s.Log.Info("uploaded a database snapshot", "file", snap.File, "to", s.uploadTo())
@@ -202,6 +203,20 @@ func (s *Snapshotter) record(err error) {
 		return
 	}
 	s.err, s.errorAt = "", time.Time{}
+}
+
+// destination is where a snapshot file goes in the bucket, endpoint included.
+func (s *Snapshotter) destination(file string) string {
+	return strings.TrimRight(s.S3.Endpoint, "/") + "/" + s.S3.Bucket + "/" + s.S3.Key(file)
+}
+
+// uploadedTo tells whether a snapshot's marker names the current bucket.
+func (s *Snapshotter) uploadedTo(file string) bool {
+	if s.S3 == nil {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(s.Dir, file+uploaded)) //nolint:gosec // G304: a marker in the snapshot folder
+	return err == nil && string(b) == s.destination(file)
 }
 
 func (s *Snapshotter) uploadTo() string {
@@ -322,7 +337,7 @@ func (s *Snapshotter) list() ([]Snapshot, error) {
 		if err != nil {
 			return nil, err
 		}
-		snaps = append(snaps, Snapshot{File: name, Size: fi.Size(), At: at, Uploaded: names[name+uploaded]})
+		snaps = append(snaps, Snapshot{File: name, Size: fi.Size(), At: at, Uploaded: names[name+uploaded] && s.uploadedTo(name)})
 	}
 	slices.SortFunc(snaps, func(a, b Snapshot) int { return b.At.Compare(a.At) })
 	return snaps, nil

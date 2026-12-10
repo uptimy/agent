@@ -112,3 +112,42 @@ func TestStatusShowsUploadTarget(t *testing.T) {
 		t.Fatalf("upload to %q", got)
 	}
 }
+
+// A redirect, say to a login page, is a failed upload, not a 200.
+func TestRedirectIsAFailedUpload(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/login" {
+			w.Write([]byte("sign in"))
+			return
+		}
+		http.Redirect(w, r, "/login", http.StatusFound)
+	}))
+	defer srv.Close()
+	s := snapshotter(newStore(t), filepath.Join(t.TempDir(), "snapshots"))
+	s.S3 = &backup.S3{Endpoint: srv.URL, Bucket: "b", AccessKey: "key", SecretKey: "secret"}
+	if _, err := s.Take(context.Background()); err == nil || !strings.Contains(err.Error(), "302") {
+		t.Fatalf("take: %v", err)
+	}
+	if st := s.Status(); st.Snapshots[0].Uploaded {
+		t.Fatalf("marked uploaded after a redirect: %+v", st)
+	}
+}
+
+// A snapshot uploaded to one bucket isn't shown as uploaded after a move
+// to another.
+func TestUploadedMeansThisBucket(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	s := snapshotter(newStore(t), filepath.Join(t.TempDir(), "snapshots"))
+	s.S3 = &backup.S3{Endpoint: srv.URL, Bucket: "a", AccessKey: "key", SecretKey: "secret"}
+	if snap, err := s.Take(context.Background()); err != nil || !snap.Uploaded {
+		t.Fatalf("take: %+v %v", snap, err)
+	}
+	if st := s.Status(); !st.Snapshots[0].Uploaded {
+		t.Fatalf("not uploaded: %+v", st)
+	}
+	s.S3 = &backup.S3{Endpoint: srv.URL, Bucket: "b", AccessKey: "key", SecretKey: "secret"}
+	if st := s.Status(); st.Snapshots[0].Uploaded {
+		t.Fatalf("uploaded to bucket a, shown as in b: %+v", st)
+	}
+}

@@ -18,7 +18,7 @@ Set an S3-compatible bucket and each snapshot is uploaded to it right after it's
 
 | Variable | Description |
 | --- | --- |
-| `S3_ENDPOINT` | The service's endpoint: `https://s3.eu-central-1.amazonaws.com`, `https://<account>.r2.cloudflarestorage.com`, `https://s3.eu-central-003.backblazeb2.com`, `https://fra1.digitaloceanspaces.com` |
+| `S3_ENDPOINT` | The service's endpoint, `https://` unless the store is on a network you trust (snapshots hold secrets, and `http://` sends them in the clear): `https://s3.eu-central-1.amazonaws.com`, `https://<account>.r2.cloudflarestorage.com`, `https://s3.eu-central-003.backblazeb2.com`, `https://fra1.digitaloceanspaces.com` |
 | `S3_REGION` | The bucket's region; `us-east-1` if unset. R2 takes `auto` |
 | `S3_BUCKET` | The bucket, which must exist |
 | `S3_PREFIX` | A folder in the bucket, like `agents/prod`; optional |
@@ -31,9 +31,9 @@ kubectl -n monitoring create secret generic uptimy-agent-s3 \
   --from-literal=S3_ACCESS_KEY_ID=... --from-literal=S3_SECRET_ACCESS_KEY=...
 ```
 
-Objects are named like the local files, under the prefix (`agents/prod/uptimy-agent-20261210T150405.123Z.db`), and requests use path-style addresses (`endpoint/bucket/key`), which all of these services accept. The agent never deletes from the bucket, so a stolen key can't wipe your backups with it: set a lifecycle rule on the bucket to expire old snapshots (30 days is plenty).
+Objects are named like the local files, under the prefix (`agents/prod/uptimy-agent-20261210T150405.123Z.db`), and requests use path-style addresses (`endpoint/bucket/key`), which all of these services accept. The agent never deletes from the bucket: set a lifecycle rule on the bucket to expire old snapshots (30 days is plenty). Keys that can only put objects still can overwrite one, so to protect snapshots from a stolen key, turn on versioning or object lock (immutable retention) for the bucket.
 
-**Settings → Backups** shows the bucket, and whether each snapshot kept is uploaded. A failed upload keeps the snapshot and is retried an hour later (sooner if `SNAPSHOT_EVERY` is shorter), without taking a new one while the last is still recent. In Prometheus, alert when `uptimy_agent_snapshot_last_upload_timestamp_seconds` is older than twice `SNAPSHOT_EVERY`.
+**Settings → Backups** shows the bucket, and whether each snapshot kept is uploaded. A failed upload keeps the snapshot and is retried an hour later, without taking a new one while that snapshot is still recent. When `SNAPSHOT_EVERY` is an hour or less, the next attempt takes and uploads a new snapshot instead, and the one that failed stays local only. In Prometheus, alert when `uptimy_agent_snapshot_last_upload_timestamp_seconds` is older than twice `SNAPSHOT_EVERY`.
 
 ## Keep them private
 

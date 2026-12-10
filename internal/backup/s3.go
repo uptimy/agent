@@ -114,7 +114,11 @@ func (s *S3) client() *http.Client {
 	if s.Client != nil {
 		return s.Client
 	}
-	return &http.Client{Timeout: 30 * time.Minute}
+	// A redirect (say, to a login page) would turn a PUT into a GET whose
+	// 200 looks like success; take it as the error it is.
+	return &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
 }
 
 // responseError turns an S3 error response into an error with its code and
