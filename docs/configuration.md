@@ -15,6 +15,7 @@ Environment variables set how the agent runs, its secrets, and (optionally) moni
 | `HISTORY_DAYS` | `400` | How long each monitor's daily history is kept: one row a day with its uptime (or on-time rate) and response times (p50, p95, p99, max). Uptime over 7, 30 and 90 days, the status page's bars and the 30d and 90d charts come from it, so they stay exact past `RETENTION_DAYS`. At least 90 |
 | `SNAPSHOT_EVERY` | – (off) | Take a snapshot of the database this often (`6h`; at least `10m`) into `DATA_DIR/snapshots`. See [Backups](backups.md) |
 | `SNAPSHOT_KEEP` | `4` | How many snapshots to keep |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_PREFIX`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | – | Upload each snapshot to an S3-compatible bucket. See [Backups](backups.md#upload-to-s3) |
 | `TRUSTED_PROXIES` | `private` | Proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers are believed: who signed in (for the sign-in rate limit) and whether they used HTTPS (for Secure cookies). Comma-separated addresses and ranges (`10.0.0.0/8, 192.0.2.1`), `private` for loopback and private networks (where an Ingress, Railway's edge or a local proxy connects from), or `none` |
 | `AGENT_NAME` | hostname | How this agent is labeled in Uptimy |
 

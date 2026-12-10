@@ -123,7 +123,7 @@ A monitor can't tell you it's down itself. Connect the agent to a free [Uptimy](
 - [Alerts](docs/alerts.md): routing, retries, reminders and the webhook format
 - [Status page](docs/status-page.md): maintenance, incidents and badges
 - [API and metrics](docs/api.md): API tokens and Prometheus
-- [Backups](docs/backups.md): database snapshots
+- [Backups](docs/backups.md): database snapshots, uploaded to S3
 - [Importing](docs/importing.md): from Uptime Kuma, Railway and Render
 - [Uptimy Cloud](docs/uptimy-cloud.md)
 - [Railway template](deploy/railway.md)

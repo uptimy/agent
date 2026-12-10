@@ -41,6 +41,17 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 			last = float64(backups.Snapshots[0].At.Unix())
 		}
 		m.sample("uptimy_agent_snapshot_last_success_timestamp_seconds", nil, last)
+		if backups.UploadTo != "" {
+			m.family("uptimy_agent_snapshot_last_upload_timestamp_seconds", "gauge", "When the newest snapshot kept that's in the S3 bucket was taken, in Unix seconds; 0 if none is. Only with S3.")
+			var uploaded float64
+			for _, snap := range backups.Snapshots {
+				if snap.Uploaded {
+					uploaded = float64(snap.At.Unix())
+					break
+				}
+			}
+			m.sample("uptimy_agent_snapshot_last_upload_timestamp_seconds", nil, uploaded)
+		}
 	}
 
 	m.family("uptimy_agent_monitor_up", "gauge", "1 if the monitor is up (or degraded), 0 if down. Not set while pending or paused.")

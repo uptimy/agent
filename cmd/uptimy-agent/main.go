@@ -129,7 +129,12 @@ func run(log *slog.Logger) error {
 	var snapshots *backup.Snapshotter
 	if cfg.SnapshotEvery > 0 {
 		snapshots = &backup.Snapshotter{DB: st, Dir: cfg.SnapshotDir(), Every: cfg.SnapshotEvery, Keep: cfg.SnapshotKeep, Log: log}
-		log.Info("database snapshots enabled", "every", cfg.SnapshotEvery, "keep", cfg.SnapshotKeep, "dir", cfg.SnapshotDir())
+		if s3 := cfg.S3; s3 != nil {
+			snapshots.S3 = &backup.S3{Endpoint: s3.Endpoint, Region: s3.Region, Bucket: s3.Bucket, Prefix: s3.Prefix,
+				AccessKey: s3.AccessKey, SecretKey: s3.SecretKey}
+		}
+		log.Info("database snapshots enabled", "every", cfg.SnapshotEvery, "keep", cfg.SnapshotKeep, "dir", cfg.SnapshotDir(),
+			"upload_to", snapshots.Status().UploadTo)
 		go snapshots.Run(ctx)
 	}
 
