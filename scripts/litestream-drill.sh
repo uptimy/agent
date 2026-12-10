@@ -47,12 +47,10 @@ dbs:
       region: us-east-1
       bucket: drill
       path: agents/drill/litestream
-      access-key-id: ${S3_ACCESS_KEY_ID}
-      secret-access-key: ${S3_SECRET_ACCESS_KEY}
       force-path-style: true
 EOF
 chmod 644 "$work/monitors.yaml" "$work/litestream.yml"
-keys=(-e S3_ACCESS_KEY_ID=testkey -e S3_SECRET_ACCESS_KEY=testsecret)
+keys=(-e LITESTREAM_ACCESS_KEY_ID=testkey -e LITESTREAM_SECRET_ACCESS_KEY=testsecret)
 
 step "start the gateway, the agent and Litestream"
 docker network create "$name" >/dev/null
@@ -82,6 +80,17 @@ for _ in $(seq 1 10); do
     INSERT INTO results (monitor_id, ts, ok, latency_ms, message, status)
     SELECT $monitor, unixepoch()*1000 - i, 1, 1, hex(randomblob(200)), 'up' FROM n;"
 done
+
+step "a snapshot while Litestream replicates: restart the agent with none kept"
+docker run --rm --user 65532:65532 -v "$name-data:/data" --entrypoint rm "$LITESTREAM_IMAGE" -rf /data/snapshots
+docker restart -t 30 "$name-agent" >/dev/null
+for _ in $(seq 1 30); do
+  docker exec "$name-agent" /w/uptimy-agent healthcheck >/dev/null 2>&1 && break
+  sleep 1
+done
+sleep 3
+docker run --rm --user 65532:65532 -v "$name-data:/data" --entrypoint ls "$LITESTREAM_IMAGE" /data/snapshots | grep -q '^uptimy-agent-.*\.db$' \
+  || { echo "no snapshot was taken while Litestream ran" >&2; exit 1; }
 sleep 20
 
 step "stop the agent, let Litestream catch up, stop it"
@@ -107,6 +116,9 @@ echo "restored: $restored"
 echo "integrity: $check"
 [ "$check" = ok ] || { echo "the restored database is damaged" >&2; exit 1; }
 [ "$live" = "$restored" ] || { echo "the restored database differs from the live one" >&2; exit 1; }
+# Every row of every table, not only the counts.
+[ "$(sql /data/uptimy-agent.db .dump | sha256sum)" = "$(sql /w/restored.db .dump | sha256sum)" ] \
+  || { echo "the restored database's contents differ from the live one" >&2; exit 1; }
 [ "$(echo "$restored" | cut -d'|' -f2)" -gt 50000 ] || { echo "too few results replicated" >&2; exit 1; }
 
 step "the agent starts on the restored database"

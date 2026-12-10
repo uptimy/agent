@@ -78,14 +78,14 @@ dbs:
       region: eu-central-1
       bucket: my-backups
       path: agents/prod/litestream
-      access-key-id: ${S3_ACCESS_KEY_ID}
-      secret-access-key: ${S3_SECRET_ACCESS_KEY}
       force-path-style: true
 ```
 
+with the keys in `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY`.
+
 The agent already uses the SQLite settings Litestream asks for (WAL, a 5 second busy timeout, `synchronous=NORMAL`), and leaves checkpointing to SQLite's default, which Litestream works with. CI runs a drill with Litestream 0.5.18: about 20 MB written through many checkpoints and a snapshot while it replicates, then the replica restored and compared row for row.
 
-`uptimy-agent restore` removes Litestream's local state (`.uptimy-agent.db-litestream`) along with the database it replaces, so Litestream replicates the restored database afresh.
+Stop Litestream too before running `uptimy-agent restore`, and start it again after. The restore removes Litestream's local state (`.uptimy-agent.db-litestream`) along with the database it replaces, so Litestream replicates the restored database afresh.
 
 ## Keep them private
 
