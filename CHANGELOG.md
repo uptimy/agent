@@ -4,12 +4,19 @@ Notable changes to Uptimy Agent. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
 ### Added
 - **Degraded.** Set **Degraded above (ms)** on an HTTP, TCP, DNS or database check (`degraded_latency_ms` in YAML, `upti.my/degraded-latency` on a discovered Service or Ingress), and it's Degraded after as many slow checks in a row as its failure threshold, and back to normal after as many fast ones as its recovery threshold. A Kubernetes workload or Service with only some replicas ready is Degraded instead of down; with none ready it's still down. Degraded shows in orange on the dashboard, the lists, the status page (which then reads "degraded" overall), and in yellow on badges, slow checks count as up for uptime, is `degraded` in `/metrics`, and reaches Uptimy Cloud as degraded.
 - **Also alert when a monitor is degraded,** per channel, off by default: the channel hears "is degraded" and "is back to normal". Every channel still hears outages, and a monitor that comes back from down but slow is "back up, but degraded". Maintenance holds degraded alerts like down ones. Webhooks get `previous_status`, and `still_degraded` on such a recovery; PagerDuty gets degraded as its own warning incident, so a later outage still pages, and back up resolves both.
 
 ### Changed
 - **A workload with some replicas ready is no longer down.** A Deployment at 1/3 ready used to be down and alert every channel; it's now Degraded, which alerts only channels that ask for it. With no replica ready it's down as before.
+
+### Upgrading from 0.3.x
+- Back up `/data` first: rolling back to 0.3.x after upgrading isn't possible, because the database schema is newer.
+- Existing monitors behave as before until you set **Degraded above (ms)**, except Kubernetes workloads and Services with only some replicas ready (see Changed). Webhook receivers and anything reading `/metrics` or the API can now see the status `degraded`.
+- PagerDuty outages keep their dedup key (`uptimy-agent/<id>`), so incidents open before the upgrade still resolve.
 
 ## [0.3.2] - 2026-11-16
 
@@ -187,7 +194,8 @@ First public release.
 - API tokens (full or read-only) for scripts and CI.
 - Import monitors and notifications from Uptime Kuma (`kuma.db`), with a review step.
 
-[Unreleased]: https://github.com/uptimy/agent/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/uptimy/agent/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/uptimy/agent/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/uptimy/agent/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/uptimy/agent/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/uptimy/agent/compare/v0.2.0...v0.3.0
