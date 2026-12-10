@@ -31,8 +31,9 @@ func TestFailedManualSnapshotIsRetriedSoon(t *testing.T) {
 	db := &flakyDB{}
 	s := &Snapshotter{DB: db, Dir: t.TempDir(), Every: 6 * time.Hour, Keep: 4, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go s.Run(ctx)
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done }) // before retryAfter is put back
 	waitFor(t, func() bool { return len(s.Status().Snapshots) == 1 }) // the first one, at startup
 
 	db.failing.Store(true)
