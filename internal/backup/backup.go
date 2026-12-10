@@ -60,12 +60,24 @@ type Snapshotter struct {
 	mu      sync.Mutex // one snapshot at a time; guards the fields below
 	err     string
 	errorAt time.Time
+	// wake tells Run that a snapshot was taken by hand, so it works out
+	// when the next one is due again: an hour after a failure, instead of
+	// at the deadline it was sleeping until.
+	wake chan struct{}
 }
+
+// retryAfter is how long after a failed attempt the next one is, at most.
+var retryAfter = time.Hour
 
 // Run takes a snapshot whenever the newest one is Every old (at once if
 // there's none), until ctx ends. After a failed attempt the next one is an
 // hour later, or Every if that's sooner.
 func (s *Snapshotter) Run(ctx context.Context) {
+	s.mu.Lock()
+	if s.wake == nil {
+		s.wake = make(chan struct{}, 1)
+	}
+	s.mu.Unlock()
 	for {
 		s.mu.Lock()
 		due := s.nextDue()
@@ -76,12 +88,13 @@ func (s *Snapshotter) Run(ctx context.Context) {
 			due = s.nextDue()
 		}
 		s.mu.Unlock()
-		// Woken at the due time, it checks again under the lock: a snapshot
-		// taken by hand in the meantime moves the next one.
+		// Woken at the due time, or by a snapshot taken by hand, it checks
+		// again under the lock.
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Until(due)):
+		case <-s.wake:
 		}
 	}
 }
@@ -89,7 +102,7 @@ func (s *Snapshotter) Run(ctx context.Context) {
 // nextDue is when the next scheduled attempt is due. s.mu is held.
 func (s *Snapshotter) nextDue() time.Time {
 	if !s.errorAt.IsZero() {
-		return s.errorAt.Add(min(s.Every, time.Hour))
+		return s.errorAt.Add(min(s.Every, retryAfter))
 	}
 	snaps, err := s.list()
 	if err != nil || len(snaps) == 0 {
@@ -105,8 +118,17 @@ func (s *Snapshotter) Take(ctx context.Context) (Snapshot, error) {
 	return s.take(ctx)
 }
 
+// kick wakes Run, if it's running and not already woken. s.mu is held.
+func (s *Snapshotter) kick() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
 // take takes a snapshot and records how it went. s.mu is held.
 func (s *Snapshotter) take(ctx context.Context) (Snapshot, error) {
+	defer s.kick()
 	snap, err := s.write(ctx)
 	if err != nil {
 		s.err, s.errorAt = err.Error(), time.Now()
