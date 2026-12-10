@@ -88,9 +88,15 @@ for _ in $(seq 1 30); do
   docker exec "$name-agent" /w/uptimy-agent healthcheck >/dev/null 2>&1 && break
   sleep 1
 done
-sleep 3
-docker run --rm --user 65532:65532 -v "$name-data:/data" --entrypoint ls "$LITESTREAM_IMAGE" /data/snapshots | grep -q '^uptimy-agent-.*\.db$' \
-  || { echo "no snapshot was taken while Litestream ran" >&2; exit 1; }
+snapshot=""
+for _ in $(seq 1 30); do
+  snapshot=$(docker run --rm --user 65532:65532 -v "$name-data:/data" --entrypoint ls "$LITESTREAM_IMAGE" /data/snapshots 2>/dev/null \
+    | grep '^uptimy-agent-.*\.db$' || true)
+  [ -n "$snapshot" ] && break
+  sleep 1
+done
+[ -n "$snapshot" ] || { echo "no snapshot was taken while Litestream ran" >&2; exit 1; }
+echo "took $snapshot"
 sleep 20
 
 step "stop the agent, let Litestream catch up, stop it"
@@ -117,8 +123,10 @@ echo "integrity: $check"
 [ "$check" = ok ] || { echo "the restored database is damaged" >&2; exit 1; }
 [ "$live" = "$restored" ] || { echo "the restored database differs from the live one" >&2; exit 1; }
 # Every row of every table, not only the counts.
-[ "$(sql /data/uptimy-agent.db .dump | sha256sum)" = "$(sql /w/restored.db .dump | sha256sum)" ] \
-  || { echo "the restored database's contents differ from the live one" >&2; exit 1; }
+live_dump=$(sql /data/uptimy-agent.db .dump)
+restored_dump=$(sql /w/restored.db .dump)
+[ -n "$live_dump" ] || { echo "dumping the live database gave nothing" >&2; exit 1; }
+[ "$live_dump" = "$restored_dump" ] || { echo "the restored database's contents differ from the live one" >&2; exit 1; }
 [ "$(echo "$restored" | cut -d'|' -f2)" -gt 50000 ] || { echo "too few results replicated" >&2; exit 1; }
 
 step "the agent starts on the restored database"

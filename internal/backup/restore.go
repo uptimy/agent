@@ -18,8 +18,9 @@ import (
 // database it replaces is kept, with its -wal and -shm files, as
 // <dbPath>.before-restore-<time>; that name is returned ("" when there was
 // no database). Everyone is signed out of the restored database, and
-// Litestream's state for the old database is removed, so it replicates the
-// restored one afresh. Neither the agent nor Litestream may be running.
+// Litestream's local state for the old database is removed (its replica in
+// the bucket is the operator's to delete). Neither the agent nor Litestream
+// may be running.
 func Restore(ctx context.Context, dbPath, src string, s3 *S3, now time.Time) (string, error) {
 	// A new name next to the database: never the snapshot itself, and on the
 	// same filesystem for the rename into place.

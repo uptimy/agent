@@ -85,7 +85,7 @@ with the keys in `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY`.
 
 The agent already uses the SQLite settings Litestream asks for (WAL, a 5 second busy timeout, `synchronous=NORMAL`), and leaves checkpointing to SQLite's default, which Litestream works with. CI runs a drill with Litestream 0.5.18: about 20 MB written through many checkpoints and a snapshot while it replicates, then the replica restored and compared row for row.
 
-Stop Litestream too before running `uptimy-agent restore`, and start it again after. The restore removes Litestream's local state (`.uptimy-agent.db-litestream`) along with the database it replaces, so Litestream replicates the restored database afresh.
+With Litestream on, restore from its replica (`litestream restore`, or the chart's init container on an empty volume). To go back to a snapshot instead, stop Litestream too, delete its replica in the bucket (everything under `<prefix>/litestream/`), run `uptimy-agent restore`, and start Litestream again: it then starts a new replica from the restored database. A replica left in place is ahead of the restored database, and Litestream would not replicate over it. The restore also removes Litestream's local state (`.uptimy-agent.db-litestream`).
 
 ## Keep them private
 
