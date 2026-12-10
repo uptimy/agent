@@ -16,6 +16,8 @@ cleanup() {
   docker rm -f "$name-agent" "$name-litestream" "$name-s3" "$name-restored" >/dev/null 2>&1 || true
   docker volume rm "$name-data" >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null 2>&1 || true
+  # Containers left files owned by their user; remove them as root.
+  docker run --rm -v "$work:/w" --entrypoint sh "$LITESTREAM_IMAGE" -c 'rm -rf /w/*' >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
