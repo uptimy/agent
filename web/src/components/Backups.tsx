@@ -43,8 +43,11 @@ export function BackupsCard() {
         )}
       </CardHeader>
       <CardContent>
-        {/* A failed snapshot shows as the status's error below; this is for the rest. */}
-        <ErrorNote error={backups.error ?? (b?.error ? null : take.error)} />
+        {/* A failed snapshot shows as the status's error below. Anything else
+            the button ran into shows until the status is read again after it. */}
+        <ErrorNote
+          error={backups.error ?? (b?.error || backups.dataUpdatedAt > take.submittedAt ? null : take.error)}
+        />
         {b && !b.enabled && (
           <p className="text-sm text-muted-foreground">
             Off. Set <code className="font-mono text-xs">SNAPSHOT_EVERY</code> (for example 6h) to turn them on.

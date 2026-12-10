@@ -93,7 +93,7 @@ func TestKeepsTheNewest(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"uptimy-agent-20260101T000000Z.db", "uptimy-agent-20260102T000000Z.db", "notes.txt"} {
+	for _, name := range []string{"uptimy-agent-20260101T000000.000Z.db", "uptimy-agent-20260102T000000.000Z.db", "notes.txt"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -103,11 +103,8 @@ func TestKeepsTheNewest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := s.Status()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(st.Snapshots) != 2 || st.Snapshots[0].File != snap.File || st.Snapshots[1].File != "uptimy-agent-20260102T000000Z.db" {
+	st := s.Status()
+	if len(st.Snapshots) != 2 || st.Snapshots[0].File != snap.File || st.Snapshots[1].File != "uptimy-agent-20260102T000000.000Z.db" {
 		t.Fatalf("kept %+v", st.Snapshots)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "notes.txt")); err != nil {
@@ -127,18 +124,48 @@ func TestFailureIsReported(t *testing.T) {
 	if _, err := s.Take(ctx); err == nil {
 		t.Fatal("took a snapshot into a file")
 	}
+	// While the folder can't be read, the failure still shows.
+	if st := s.Status(); !st.Enabled || st.Error == "" || st.ErrorAt == nil {
+		t.Fatalf("failure not reported: %+v", st)
+	}
 	if err := os.Remove(blocker); err != nil {
 		t.Fatal(err)
 	}
-	st, _ := s.Status()
-	if st.Error == "" || st.ErrorAt == nil {
-		t.Fatalf("failure not reported: %+v", st)
+	if st := s.Status(); st.Error == "" {
+		t.Fatalf("failure forgotten before a good snapshot: %+v", st)
 	}
 	if _, err := s.Take(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := s.Status(); st.Error != "" || len(st.Snapshots) != 1 {
+	if st := s.Status(); st.Error != "" || len(st.Snapshots) != 1 {
 		t.Fatalf("after a good snapshot: %+v", st)
+	}
+}
+
+// Snapshots taken in quick succession each get their own file, and one cut
+// off midway is cleaned up by the next.
+func TestNamesAreUniqueAndPartialsCleaned(t *testing.T) {
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "snapshots")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(dir, "uptimy-agent-20260101T000000.000Z.db.partial")
+	if err := os.WriteFile(stale, []byte("cut off"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := snapshotter(newStore(t), dir)
+	s.Keep = 5
+	for range 3 {
+		if _, err := s.Take(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(s.Status().Snapshots); n != 3 {
+		t.Fatalf("%d snapshots, want 3", n)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale partial kept: %v", err)
 	}
 }
 
@@ -152,8 +179,7 @@ func TestRunWaitsForEvery(t *testing.T) {
 	go func() { s.Run(ctx); close(done) }()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		st, _ := s.Status()
-		if len(st.Snapshots) == 1 {
+		if len(s.Status().Snapshots) == 1 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -162,8 +188,37 @@ func TestRunWaitsForEvery(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if st, _ := s.Status(); len(st.Snapshots) != 1 {
+	if st := s.Status(); len(st.Snapshots) != 1 {
 		t.Fatalf("took another before Every: %+v", st.Snapshots)
+	}
+	cancel()
+	<-done
+}
+
+// A snapshot taken by hand moves the schedule: the next scheduled one is
+// Every after it, not when the earlier one fell due.
+func TestManualSnapshotMovesTheSchedule(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := snapshotter(newStore(t), filepath.Join(t.TempDir(), "snapshots"))
+	s.Every = 10 * time.Minute
+	s.Keep = 10
+	old := time.Now().UTC().Add(-10*time.Minute + 300*time.Millisecond)
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.Dir, "uptimy-agent-"+old.Format("20060102T150405.000Z")+".db"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }() // due in 300ms
+	time.Sleep(50 * time.Millisecond)
+	if _, err := s.Take(ctx); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(600 * time.Millisecond)
+	if n := len(s.Status().Snapshots); n != 2 {
+		t.Fatalf("%d snapshots, want the old one and the manual one only", n)
 	}
 	cancel()
 	<-done
@@ -172,8 +227,7 @@ func TestRunWaitsForEvery(t *testing.T) {
 // A disabled snapshotter reports itself off.
 func TestDisabled(t *testing.T) {
 	var s *backup.Snapshotter
-	st, err := s.Status()
-	if err != nil || st.Enabled || st.Snapshots == nil {
-		t.Fatalf("%+v %v", st, err)
+	if st := s.Status(); st.Enabled || st.Snapshots == nil {
+		t.Fatalf("%+v", st)
 	}
 }

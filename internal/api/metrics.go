@@ -34,7 +34,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	m.family("uptimy_agent_info", "gauge", "The agent's version.")
 	m.sample("uptimy_agent_info", labels{"version", s.Version}, 1)
 
-	if backups, err := s.Snapshots.Status(); err == nil && backups.Enabled {
+	if backups := s.Snapshots.Status(); backups.Enabled {
 		m.family("uptimy_agent_snapshot_last_success_timestamp_seconds", "gauge", "When the newest database snapshot kept was taken, in Unix seconds; 0 if none is. Only while snapshots are on.")
 		var last float64
 		if len(backups.Snapshots) > 0 {

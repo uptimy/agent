@@ -6,12 +6,7 @@ import (
 
 // getBackups is Settings → Backups: the snapshots kept and the last error.
 func (s *Server) getBackups(w http.ResponseWriter, r *http.Request) {
-	st, err := s.Snapshots.Status()
-	if err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, st)
+	writeJSON(w, http.StatusOK, s.Snapshots.Status())
 }
 
 // takeSnapshot takes a snapshot now, e.g. before an upgrade.

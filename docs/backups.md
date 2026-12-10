@@ -4,7 +4,7 @@ Everything the agent knows lives in one SQLite database in `DATA_DIR`: monitors,
 
 ## Snapshots
 
-Set `SNAPSHOT_EVERY` (Helm: `snapshots.enabled: true`, every `6h` by default) and the agent writes a consistent copy of the database to `DATA_DIR/snapshots`, named by when it was taken (`uptimy-agent-20261210T150405Z.db`), and keeps the newest `SNAPSHOT_KEEP` (4). The first one is taken at startup if there's none yet, and after a restart the schedule carries on from the newest one. A snapshot is a complete database: an agent started with a copy of it as `uptimy-agent.db` picks up where it left off, as long as it isn't an older version than the one that took it.
+Set `SNAPSHOT_EVERY` (Helm: `snapshots.enabled: true`, every `6h` by default) and the agent writes a consistent copy of the database to `DATA_DIR/snapshots`, named by when it was taken (`uptimy-agent-20261210T150405.123Z.db`), and keeps the newest `SNAPSHOT_KEEP` (4). The first one is taken at startup if there's none yet, and after a restart the schedule carries on from the newest one. A snapshot is a complete database: an agent started with a copy of it as `uptimy-agent.db` picks up where it left off, as long as it isn't an older version than the one that took it.
 
 While a snapshot is written, other work on the database waits for it. That's well under a second for most agents, and a few seconds for a database of hundreds of megabytes.
 

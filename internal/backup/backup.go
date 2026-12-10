@@ -23,10 +23,12 @@ type Database interface {
 }
 
 const (
-	prefix = "uptimy-agent-"
-	suffix = ".db"
-	// stamp names a snapshot by when it was taken, so names sort by age.
-	stamp = "20060102T150405Z"
+	prefix  = "uptimy-agent-"
+	suffix  = ".db"
+	partial = ".partial"
+	// stamp names a snapshot by when it was taken, to the millisecond, so
+	// names sort by age and two taken in one second don't collide.
+	stamp = "20060102T150405.000Z"
 )
 
 // Snapshot is one snapshot file.
@@ -61,35 +63,51 @@ type Snapshotter struct {
 }
 
 // Run takes a snapshot whenever the newest one is Every old (at once if
-// there's none), until ctx ends. A failed attempt is retried after an hour,
-// or Every if that's sooner.
+// there's none), until ctx ends. After a failed attempt the next one is an
+// hour later, or Every if that's sooner.
 func (s *Snapshotter) Run(ctx context.Context) {
 	for {
-		wait := time.Duration(0)
-		if snaps, err := s.list(); err == nil && len(snaps) > 0 {
-			wait = time.Until(snaps[0].At.Add(s.Every))
-		}
 		s.mu.Lock()
-		if !s.errorAt.IsZero() {
-			wait = max(wait, time.Until(s.errorAt.Add(min(s.Every, time.Hour))))
+		due := s.nextDue()
+		if !time.Now().Before(due) {
+			if _, err := s.take(ctx); err != nil && ctx.Err() == nil {
+				s.Log.Error("taking a database snapshot", "err", err)
+			}
+			due = s.nextDue()
 		}
 		s.mu.Unlock()
+		// Woken at the due time, it checks again under the lock: a snapshot
+		// taken by hand in the meantime moves the next one.
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
-		}
-		if _, err := s.Take(ctx); err != nil && ctx.Err() == nil {
-			s.Log.Error("taking a database snapshot", "err", err)
+		case <-time.After(time.Until(due)):
 		}
 	}
+}
+
+// nextDue is when the next scheduled attempt is due. s.mu is held.
+func (s *Snapshotter) nextDue() time.Time {
+	if !s.errorAt.IsZero() {
+		return s.errorAt.Add(min(s.Every, time.Hour))
+	}
+	snaps, err := s.list()
+	if err != nil || len(snaps) == 0 {
+		return time.Now()
+	}
+	return snaps[0].At.Add(s.Every)
 }
 
 // Take takes a snapshot now and deletes the ones past Keep.
 func (s *Snapshotter) Take(ctx context.Context) (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	snap, err := s.take(ctx)
+	return s.take(ctx)
+}
+
+// take takes a snapshot and records how it went. s.mu is held.
+func (s *Snapshotter) take(ctx context.Context) (Snapshot, error) {
+	snap, err := s.write(ctx)
 	if err != nil {
 		s.err, s.errorAt = err.Error(), time.Now()
 		return Snapshot{}, err
@@ -99,17 +117,23 @@ func (s *Snapshotter) Take(ctx context.Context) (Snapshot, error) {
 	return snap, nil
 }
 
-func (s *Snapshotter) take(ctx context.Context) (Snapshot, error) {
+func (s *Snapshotter) write(ctx context.Context) (Snapshot, error) {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return Snapshot{}, err
 	}
-	now := time.Now().UTC()
+	// Left by a snapshot that was cut off (a restart midway).
+	if err := s.removePartials(); err != nil {
+		return Snapshot{}, err
+	}
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	if snaps, err := s.list(); err == nil && len(snaps) > 0 && !now.After(snaps[0].At) {
+		now = snaps[0].At.Add(time.Millisecond) // never the same name twice
+	}
 	name := prefix + now.Format(stamp) + suffix
 	path := filepath.Join(s.Dir, name)
 	// Written under a temporary name, so a crash midway leaves no file that
 	// looks like a snapshot.
-	tmp := path + ".partial"
-	_ = os.Remove(tmp)
+	tmp := path + partial
 	if err := s.DB.SnapshotTo(ctx, tmp); err != nil {
 		_ = os.Remove(tmp)
 		return Snapshot{}, err
@@ -131,26 +155,49 @@ func (s *Snapshotter) take(ctx context.Context) (Snapshot, error) {
 			return Snapshot{}, fmt.Errorf("deleting an old snapshot: %w", err)
 		}
 	}
-	return Snapshot{File: name, Size: fi.Size(), At: now.Truncate(time.Second)}, nil
+	return Snapshot{File: name, Size: fi.Size(), At: now}, nil
 }
 
-// Status reports the snapshots kept and the last error.
-func (s *Snapshotter) Status() (Status, error) {
-	if s == nil {
-		return Status{Snapshots: []Snapshot{}}, nil
-	}
-	snaps, err := s.list()
+// removePartials deletes unfinished snapshots, and nothing else.
+func (s *Snapshotter) removePartials() error {
+	entries, err := os.ReadDir(s.Dir)
 	if err != nil {
-		return Status{}, err
+		return err
 	}
-	st := Status{Enabled: true, EverySeconds: int(s.Every.Seconds()), Keep: s.Keep, Snapshots: snaps}
+	for _, e := range entries {
+		if name := e.Name(); !e.IsDir() && strings.HasPrefix(name, prefix) && strings.HasSuffix(name, suffix+partial) {
+			if err := os.Remove(filepath.Join(s.Dir, name)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Status reports the snapshots kept and the last error. A folder that
+// can't be read is reported as the error, with no snapshots.
+func (s *Snapshotter) Status() Status {
+	if s == nil {
+		return Status{Snapshots: []Snapshot{}}
+	}
+	st := Status{Enabled: true, EverySeconds: int(s.Every.Seconds()), Keep: s.Keep, Snapshots: []Snapshot{}}
+	// Not held while listing: a snapshot being written doesn't hold this up.
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.err != "" {
 		t := s.errorAt
 		st.Error, st.ErrorAt = s.err, &t
 	}
-	return st, nil
+	s.mu.Unlock()
+	snaps, err := s.list()
+	if err != nil {
+		if st.Error == "" {
+			now := time.Now()
+			st.Error, st.ErrorAt = "can't read the snapshots folder: "+err.Error(), &now
+		}
+		return st
+	}
+	st.Snapshots = snaps
+	return st
 }
 
 // list returns the snapshots in Dir, newest first. Other files are left
