@@ -17,7 +17,8 @@ import (
 // is fetched next to the database and checked before anything changes. The
 // database it replaces is kept, with its -wal and -shm files, as
 // <dbPath>.before-restore-<time>; that name is returned ("" when there was
-// no database). The agent must not be running.
+// no database). Everyone is signed out of the restored database. The agent
+// must not be running.
 func Restore(ctx context.Context, dbPath, src string, s3 *S3, now time.Time) (string, error) {
 	// A new name next to the database: never the snapshot itself, and on the
 	// same filesystem for the rename into place.
@@ -38,6 +39,9 @@ func Restore(ctx context.Context, dbPath, src string, s3 *S3, now time.Time) (st
 	}
 	if err := store.CheckSnapshot(ctx, tmp); err != nil {
 		return "", fmt.Errorf("%s: %w", src, err)
+	}
+	if err := store.EndSessions(ctx, tmp); err != nil {
+		return "", fmt.Errorf("sign everyone out of the snapshot: %w", err)
 	}
 	// Opening the copy may have left -wal/-shm files; they belong to
 	// nothing once it's renamed.

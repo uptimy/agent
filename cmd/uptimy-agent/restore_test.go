@@ -45,6 +45,13 @@ func agentWith(t *testing.T, name string) (string, *store.Store) {
 	if _, err := st.CreateNotifier(ctx, n); err != nil {
 		t.Fatal(err)
 	}
+	u, err := st.CreateUser(ctx, store.User{Username: "admin", PasswordHash: "x", Role: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateSession(ctx, "session-"+name, u.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	for i := range 24 {
 		r := monitor.Result{MonitorID: m.ID, Time: time.Now().Add(-time.Duration(i) * time.Hour), OK: true, LatencyMS: 12, Status: monitor.StatusUp}
 		if err := st.InsertResult(ctx, r); err != nil {
@@ -94,6 +101,11 @@ func checkRestored(t *testing.T, dataDir, name string) {
 	rs, err := st.RecentResults(ctx, ms[0].ID, 100)
 	if err != nil || len(rs) != 24 {
 		t.Fatalf("%d results %v", len(rs), err)
+	}
+	if u, err := st.GetUserByUsername(ctx, "admin"); err != nil {
+		t.Fatalf("user: %v", err)
+	} else if n, _ := st.CountUserSessions(ctx, u.ID); n != 0 && name != "current" {
+		t.Fatalf("%d sessions came back with the snapshot", n)
 	}
 }
 

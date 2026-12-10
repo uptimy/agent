@@ -428,6 +428,18 @@ func CheckSnapshot(ctx context.Context, path string) error {
 	return nil
 }
 
+// EndSessions signs everyone out of the database at path: for a restored
+// snapshot, whose sessions include ones signed out since it was taken.
+func EndSessions(ctx context.Context, path string) error {
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.ExecContext(ctx, "DELETE FROM sessions")
+	return err
+}
+
 func (s *Store) migrate(ctx context.Context) error {
 	var version int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
