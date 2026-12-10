@@ -45,7 +45,7 @@ uptimy-agent restore s3://my-backups/agents/prod/uptimy-agent-20261210T150405.12
 uptimy-agent restore latest   # the newest snapshot in S3_BUCKET under S3_PREFIX
 ```
 
-The snapshot is checked before anything changes: a damaged file, something that isn't an agent database, or a snapshot from a newer agent version than this one is refused. The database it replaces is kept next to it as `uptimy-agent.db.before-restore-<time>`. Start the agent and it picks up from the snapshot, upgrading it if it came from an older version.
+The snapshot is checked before anything changes: a damaged file, something that isn't an agent database, or a snapshot from a newer agent version than this one is refused. The database it replaces is kept next to it as `uptimy-agent.db.before-restore-<time>`. Start the agent and it picks up from the snapshot, upgrading it if it came from an older version. Everything comes back as it was when the snapshot was taken, users, passwords, API tokens and sign-in sessions included: revoke again any token, and change again any password, that you changed since.
 
 With Docker, run it in a one-off container on the agent's volume while the agent's container is stopped:
 

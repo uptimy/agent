@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/uptimy/agent/internal/store"
@@ -18,9 +19,15 @@ import (
 // <dbPath>.before-restore-<time>; that name is returned ("" when there was
 // no database). The agent must not be running.
 func Restore(ctx context.Context, dbPath, src string, s3 *S3, now time.Time) (string, error) {
-	tmp := dbPath + ".restore"
+	// A new name next to the database: never the snapshot itself, and on the
+	// same filesystem for the rename into place.
+	f, err := os.CreateTemp(filepath.Dir(dbPath), "."+filepath.Base(dbPath)+".restore-*")
+	if err != nil {
+		return "", err
+	}
+	tmp := f.Name()
+	f.Close()
 	defer os.Remove(tmp)
-	var err error
 	if s3 != nil {
 		err = s3.Download(ctx, src, tmp)
 	} else {
@@ -58,10 +65,13 @@ func Restore(ctx context.Context, dbPath, src string, s3 *S3, now time.Time) (st
 				continue
 			}
 			if err != nil {
+				err = fmt.Errorf("move the current database aside: %w", err)
 				for _, m := range moved { // put back what moved, so the database stays whole
-					_ = os.Rename(aside+m, dbPath+m)
+					if rerr := os.Rename(aside+m, dbPath+m); rerr != nil {
+						return "", fmt.Errorf("%w; putting it back failed too (%w): its files are at %s*, move them back to %s*", err, rerr, aside, dbPath)
+					}
 				}
-				return "", fmt.Errorf("move the current database aside: %w", err)
+				return "", err
 			}
 			moved = append(moved, ext)
 		}
@@ -78,7 +88,13 @@ func asideName(dbPath string, now time.Time) string {
 	t := now.UTC().Truncate(time.Millisecond)
 	for {
 		name := dbPath + ".before-restore-" + t.Format("20060102T150405.000Z")
-		if _, err := os.Lstat(name); errors.Is(err, os.ErrNotExist) {
+		free := true
+		for _, ext := range []string{"", "-wal", "-shm"} {
+			if _, err := os.Lstat(name + ext); !errors.Is(err, os.ErrNotExist) {
+				free = false
+			}
+		}
+		if free {
 			return name
 		}
 		t = t.Add(time.Millisecond)

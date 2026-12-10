@@ -302,3 +302,47 @@ func TestRestoresKeepEachReplacedDatabase(t *testing.T) {
 		t.Fatalf("kept %v, want 3", aside)
 	}
 }
+
+// A snapshot next to the database, under any name, is read before anything
+// is written there.
+func TestRestoreFromAFileNextToTheDatabase(t *testing.T) {
+	_, st := agentWith(t, "web")
+	dataDir := t.TempDir()
+	src := filepath.Join(dataDir, "uptimy-agent.db.restore")
+	b, err := os.ReadFile(snapshotOf(t, st, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := runRestore(t, dataDir, src); code != 0 {
+		t.Fatalf("restore: %d %s", code, out)
+	}
+	checkRestored(t, dataDir, "web")
+	if left, _ := filepath.Glob(filepath.Join(dataDir, ".uptimy-agent.db.restore-*")); len(left) != 0 {
+		t.Fatalf("temporary files left: %v", left)
+	}
+}
+
+// Two restores at the same time over a stray WAL keep both WALs.
+func TestRestoresAtTheSameTimeKeepStrayWALs(t *testing.T) {
+	_, st := agentWith(t, "web")
+	snap := snapshotOf(t, st, nil)
+	dataDir := t.TempDir()
+	db := filepath.Join(dataDir, "uptimy-agent.db")
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	for i := range 2 {
+		os.Remove(db)
+		if err := os.WriteFile(db+"-wal", []byte(fmt.Sprint("wal ", i)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := backup.Restore(context.Background(), db, snap, nil, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wals, _ := filepath.Glob(db + ".before-restore-*-wal")
+	if len(wals) != 2 {
+		t.Fatalf("kept WALs %v, want 2", wals)
+	}
+}
