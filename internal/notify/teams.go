@@ -29,6 +29,8 @@ func teamsCard(a Alert) map[string]any {
 	switch {
 	case a.Status == "up":
 		color = "Good"
+	case a.Status == "degraded":
+		color = "Warning"
 	case a.Type == AlertAcknowledged:
 		color = "Accent"
 	}

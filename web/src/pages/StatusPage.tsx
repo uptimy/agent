@@ -59,6 +59,7 @@ const banners: Record<
 
 const accents: Record<Status, { border: string; dot: string; live?: boolean }> = {
   up: { border: "border-l-up", dot: "bg-up" },
+  degraded: { border: "border-l-degraded", dot: "bg-degraded", live: true },
   down: { border: "border-l-down", dot: "bg-down", live: true },
   pending: { border: "border-l-no-data", dot: "bg-pending" },
   paused: { border: "border-l-no-data", dot: "bg-pending" },
@@ -276,8 +277,14 @@ function MonitorRow({ m, daysToShow }: { m: PublicMonitor; daysToShow: number })
     ? { label: "Last run", time: m.last_run }
     : { label: "Last change", time: m.last_change ?? undefined };
   const days = m.days.slice(-daysToShow);
-  // The edge only for what needs attention: down, or in maintenance.
-  const edge = m.in_maintenance ? "bg-sky-500" : m.status === "down" ? "bg-down" : null;
+  // The edge only for what needs attention: down, degraded, or in maintenance.
+  const edge = m.in_maintenance
+    ? "bg-sky-500"
+    : m.status === "down"
+      ? "bg-down"
+      : m.status === "degraded"
+        ? "bg-degraded"
+        : null;
 
   return (
     <div className="relative px-4 py-4 sm:px-5">

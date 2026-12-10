@@ -80,7 +80,8 @@ function ListPage<T extends { name: string; status: Status }>({
             <p>{description}</p>
             {all.length > 0 && (
               <p className="mt-1 text-sm opacity-80">
-                {counts.up} healthy · {counts.down} down
+                {counts.up} healthy
+                {counts.degraded ? ` · ${counts.degraded} degraded` : ""} · {counts.down} down
                 {counts.pending ? ` · ${counts.pending} waiting` : ""}
                 {counts.paused ? ` · ${counts.paused} paused` : ""}
               </p>
@@ -106,8 +107,11 @@ function ListPage<T extends { name: string; status: Status }>({
                 options={[
                   { value: "all", label: "All", count: searched.length },
                   { value: "up", label: "Healthy", count: chipCounts.up },
+                  ...(chipCounts.degraded || status === "degraded"
+                    ? [{ value: "degraded" as const, label: "Degraded", count: chipCounts.degraded }]
+                    : []),
                   { value: "down", label: "Down", count: chipCounts.down },
-                  ...(chipCounts.pending
+                  ...(chipCounts.pending || status === "pending"
                     ? [{ value: "pending" as const, label: "Waiting", count: chipCounts.pending }]
                     : []),
                   { value: "paused", label: "Paused", count: chipCounts.paused },

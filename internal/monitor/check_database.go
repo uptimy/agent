@@ -10,6 +10,7 @@ const databaseTargetHint = "Use ${VAR} to read it, or just the password, from th
 var sqlFields = []schema.Field{
 	{Key: "query", Label: "Query", Input: schema.Text, Placeholder: "SELECT 1", Hint: "Optional, runs read-only. Default SELECT 1"},
 	{Key: "expected", Label: "Expected result", Input: schema.Text, Hint: "Optional, exact match of the first column of the first row"},
+	degradedLatencyField,
 }
 
 func init() {
@@ -39,6 +40,7 @@ func init() {
 		Target:  TargetSpec{Label: "Connection URL", Placeholder: "redis://:password@cache:6379/0", Hint: databaseTargetHint},
 		Fields: []schema.Field{
 			{Key: "ignore_tls", Label: "Ignore TLS certificate errors", Input: schema.Switch, Hint: "For rediss:// with a self-signed certificate", Wide: true},
+			degradedLatencyField,
 		},
 		Normalize: (*Check).normalizeDatabase,
 	})

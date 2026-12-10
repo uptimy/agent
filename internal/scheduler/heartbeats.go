@@ -386,12 +386,12 @@ func (t *heartbeatTracker) start(ctx context.Context, now, due time.Time) {
 // transition records and alerts on a status change caused by the current
 // state; message describes it.
 func (t *heartbeatTracker) transition(message string) {
-	next := t.state.Status()
-	record, alert := changed(t.status, next)
+	prev, next := t.status, t.state.Status()
+	record, _ := changed(prev, next)
 	t.status = next
 	t.publish()
 	if record {
-		t.s.recordTransition(t.m, next, message, alert)
+		t.s.recordTransition(t.m, prev, next, message)
 	}
 }
 

@@ -40,6 +40,7 @@ type options struct {
 	expectedStatus, keyword       string
 	failureThreshold              int
 	recoveryThreshold             int
+	degradedLatencyMS             int
 }
 
 func parseOptions(o object) (options, error) {
@@ -56,6 +57,13 @@ func parseOptions(o object) (options, error) {
 			}
 			*dst = int(d.Seconds())
 		}
+	}
+	if v := a("degraded-latency"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Millisecond {
+			return opts, fmt.Errorf("%s/degraded-latency must be a duration like 800ms or 2s", prefix)
+		}
+		opts.degradedLatencyMS = int(d.Milliseconds())
 	}
 	for key, dst := range map[string]*int{"failure-threshold": &opts.failureThreshold, "recovery-threshold": &opts.recoveryThreshold} {
 		if v := a(key); v != "" {
@@ -85,8 +93,10 @@ func (opts options) httpCheck(target string) *monitor.Check {
 }
 
 // healthcheck is a discovered healthcheck, with the annotations' thresholds.
+// Types without a response time drop degraded_latency_ms when normalized.
 func (opts options) healthcheck(name string, c *monitor.Check) monitor.Monitor {
 	c.FailureThreshold, c.RecoveryThreshold = opts.failureThreshold, opts.recoveryThreshold
+	c.Config.DegradedLatencyMS = opts.degradedLatencyMS
 	return monitor.Monitor{Kind: monitor.KindHealthcheck, Name: name, Check: c}
 }
 

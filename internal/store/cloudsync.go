@@ -178,7 +178,7 @@ type ResultRow struct {
 // ResultsAfter returns up to limit results after rowid, in insertion order.
 func (s *Store) ResultsAfter(ctx context.Context, rowid int64, limit int) ([]ResultRow, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT rowid, monitor_id, ts, ok, latency_ms, message, status_code, error_class FROM results WHERE rowid > ? ORDER BY rowid LIMIT ?", rowid, limit)
+		"SELECT rowid, monitor_id, ts, ok, latency_ms, message, status_code, error_class, status FROM results WHERE rowid > ? ORDER BY rowid LIMIT ?", rowid, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +187,7 @@ func (s *Store) ResultsAfter(ctx context.Context, rowid int64, limit int) ([]Res
 	for rows.Next() {
 		var r ResultRow
 		var ts int64
-		if err := rows.Scan(&r.RowID, &r.MonitorID, &ts, &r.OK, &r.LatencyMS, &r.Message, &r.StatusCode, &r.ErrorClass); err != nil {
+		if err := rows.Scan(&r.RowID, &r.MonitorID, &ts, &r.OK, &r.LatencyMS, &r.Message, &r.StatusCode, &r.ErrorClass, &r.Status); err != nil {
 			return nil, err
 		}
 		r.Time = fromMillis(ts)
@@ -261,6 +261,22 @@ func (s *Store) StatusAt(ctx context.Context, monitorID int64, t time.Time) (sta
 		return "", time.Time{}, false, err
 	}
 	return status, fromMillis(ts), true, nil
+}
+
+// StatusSince is when the monitor last entered status, at or before t; ok
+// is false if it never did.
+func (s *Store) StatusSince(ctx context.Context, monitorID int64, status monitor.Status, t time.Time) (since time.Time, ok bool, err error) {
+	var ts int64
+	err = s.db.QueryRowContext(ctx,
+		"SELECT ts FROM events WHERE monitor_id = ? AND status = ? AND ts <= ? ORDER BY ts DESC, id DESC LIMIT 1",
+		monitorID, status, t.UnixMilli()).Scan(&ts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return fromMillis(ts), true, nil
 }
 
 func optMillis(v sql.NullInt64) *time.Time {

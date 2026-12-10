@@ -52,6 +52,8 @@ func init() {
 			switch {
 			case a.Status == "up":
 				msg["priority"], msg["tags"] = 3, []string{"white_check_mark"}
+			case a.Status == "degraded":
+				msg["priority"], msg["tags"] = 4, []string{"warning"}
 			case a.Type == AlertAcknowledged:
 				msg["priority"], msg["tags"] = 3, []string{"eyes"}
 			case a.Type == AlertReminder:

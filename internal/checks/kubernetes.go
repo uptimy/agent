@@ -81,8 +81,11 @@ func checkWorkload(ctx context.Context, k *kube.Client, ns, kind, name string) O
 	if desired == 0 {
 		return Outcome{OK: true, Message: "scaled to zero"}
 	}
-	if ready < desired {
+	switch {
+	case ready == 0:
 		return Outcome{Message: msg, ErrorClass: classAssertion}
+	case ready < desired:
+		return Outcome{OK: true, Partial: true, Message: msg}
 	}
 	return Outcome{OK: true, Message: msg}
 }
@@ -133,7 +136,7 @@ func checkService(ctx context.Context, k *kube.Client, ns, name string) Outcome 
 		if len(ready) == 0 {
 			return Outcome{Message: msg, ErrorClass: classAssertion}
 		}
-		return Outcome{OK: true, Message: msg}
+		return Outcome{OK: true, Partial: len(ready) < len(total), Message: msg}
 	}
 	// No endpoints at all: say why.
 	var svc struct {

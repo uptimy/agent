@@ -25,8 +25,8 @@ scrape_configs:
 
 | Metric | What |
 | --- | --- |
-| `uptimy_agent_monitor_up` | 1 up, 0 down (not set while pending or paused) |
-| `uptimy_agent_monitor_status` | 1 for the current status: `up`, `down`, `pending` or `paused` |
+| `uptimy_agent_monitor_up` | 1 up or degraded, 0 down (not set while pending or paused) |
+| `uptimy_agent_monitor_status` | 1 for the current status: `up`, `degraded`, `down`, `pending` or `paused` |
 | `uptimy_agent_monitor_in_maintenance` | 1 while a maintenance window covers it |
 | `uptimy_agent_checks_total` | Healthcheck probes by `result` (`success`, `failure`), counted since the agent started |
 | `uptimy_agent_check_duration_seconds`, `uptimy_agent_check_last_timestamp_seconds` | The last probe's duration and time |

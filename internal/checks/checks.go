@@ -26,6 +26,10 @@ type Outcome struct {
 	// ErrorClass is why it failed (see errorclass.go); Run fills in one for
 	// failures that don't say.
 	ErrorClass string
+	// Partial is set on a good outcome that is only partly good: a workload
+	// or Service with some, not all, replicas ready. It counts towards
+	// Degraded like a slow check.
+	Partial bool
 }
 
 // Checker runs probes. It is safe for concurrent use.

@@ -34,18 +34,18 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	m.family("uptimy_agent_info", "gauge", "The agent's version.")
 	m.sample("uptimy_agent_info", labels{"version", s.Version}, 1)
 
-	m.family("uptimy_agent_monitor_up", "gauge", "1 if the monitor is up, 0 if down. Not set while pending or paused.")
+	m.family("uptimy_agent_monitor_up", "gauge", "1 if the monitor is up (or degraded), 0 if down. Not set while pending or paused.")
 	for _, mon := range monitors {
 		switch s.Scheduler.Status(mon) {
-		case monitor.StatusUp:
+		case monitor.StatusUp, monitor.StatusDegraded:
 			m.sample("uptimy_agent_monitor_up", monitorLabels(mon), 1)
 		case monitor.StatusDown:
 			m.sample("uptimy_agent_monitor_up", monitorLabels(mon), 0)
 		}
 	}
 
-	statuses := []monitor.Status{monitor.StatusUp, monitor.StatusDown, monitor.StatusPending, monitor.StatusPaused}
-	m.family("uptimy_agent_monitor_status", "gauge", "The monitor's status: 1 for the current one of up, down, pending and paused.")
+	statuses := []monitor.Status{monitor.StatusUp, monitor.StatusDegraded, monitor.StatusDown, monitor.StatusPending, monitor.StatusPaused}
+	m.family("uptimy_agent_monitor_status", "gauge", "The monitor's status: 1 for the current one of up, degraded, down, pending and paused.")
 	for _, mon := range monitors {
 		cur := s.Scheduler.Status(mon)
 		for _, st := range statuses {

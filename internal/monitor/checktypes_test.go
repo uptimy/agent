@@ -41,6 +41,22 @@ func TestNormalizeDropsOtherTypesSettings(t *testing.T) {
 	}
 }
 
+func TestDegradedLatencyIsCheckedOnlyWhereItApplies(t *testing.T) {
+	// Switched from HTTP (timeout 30s, degraded above 15s) to TLS with a 10s
+	// timeout: TLS has no such setting, so it's dropped, not rejected.
+	m := healthcheck("a", Check{Type: TypeTLS, Target: "x.test:443", TimeoutSeconds: 10, Config: Config{DegradedLatencyMS: 15000}})
+	if err := m.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if m.Check.Config.DegradedLatencyMS != 0 {
+		t.Fatalf("kept on TLS: %+v", m.Check.Config)
+	}
+	m = healthcheck("a", Check{Type: TypeHTTP, Target: "https://x.test", TimeoutSeconds: 10, Config: Config{DegradedLatencyMS: 15000}})
+	if err := m.Normalize(); err == nil {
+		t.Fatal("HTTP: degraded above the timeout accepted")
+	}
+}
+
 func TestRegisterRejectsDuplicates(t *testing.T) {
 	defer func() {
 		if r := recover(); r == nil || !strings.Contains(r.(string), "twice") {

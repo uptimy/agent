@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -94,21 +95,37 @@ func TestPagerDuty(t *testing.T) {
 	pagerDutyURL = srv.URL
 
 	n := Notifier{Name: "on-call", Type: "pagerduty", Config: Config{RoutingKey: strings.Repeat("a", 32)}}
+	// Degraded opens its own (warning) incident, so a later outage still
+	// pages; back up resolves both.
+	slow := downAlert
+	slow.Status = "degraded"
+	send(t, n, slow)
 	send(t, n, downAlert)
 	up := downAlert
 	up.Status = "up"
 	send(t, n, up)
-	if len(srv.bodies) != 2 || srv.bodies[0]["event_action"] != "trigger" || srv.bodies[1]["event_action"] != "resolve" ||
-		srv.bodies[0]["dedup_key"] != "uptimy-agent/7" || srv.bodies[1]["dedup_key"] != "uptimy-agent/7" {
-		t.Fatalf("events: %v", srv.bodies)
+	type ev struct{ action, key, severity string }
+	var got []ev
+	for _, b := range srv.bodies {
+		p, _ := b["payload"].(map[string]any)
+		got = append(got, ev{b["event_action"].(string), b["dedup_key"].(string), p["severity"].(string)})
+	}
+	want := []ev{
+		{"trigger", "uptimy-agent/7/degraded", "warning"},
+		{"trigger", "uptimy-agent/7", "critical"},
+		{"resolve", "uptimy-agent/7", "critical"},
+		{"resolve", "uptimy-agent/7/degraded", "critical"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("events %v, want %v", got, want)
 	}
 
 	// A test opens an incident and resolves it right away.
 	test := downAlert
 	test.Test = true
 	send(t, n, test)
-	if len(srv.bodies) != 4 || srv.bodies[2]["event_action"] != "trigger" || srv.bodies[3]["event_action"] != "resolve" {
-		t.Fatalf("test events: %v", srv.bodies[2:])
+	if len(srv.bodies) != 6 || srv.bodies[4]["event_action"] != "trigger" || srv.bodies[5]["event_action"] != "resolve" {
+		t.Fatalf("test events: %v", srv.bodies[4:])
 	}
 	if err := (&Notifier{Name: "x", Type: "pagerduty", Config: Config{RoutingKey: "short"}}).Normalize(); err == nil {
 		t.Fatal("short key accepted")

@@ -63,6 +63,8 @@ func (s *Server) statusBadge(w http.ResponseWriter, r *http.Request) {
 		status, color = "maintenance", badgeBlue
 	case status == string(monitor.StatusUp):
 		color = badgeGreen
+	case status == string(monitor.StatusDegraded):
+		color = badgeYellow
 	case status == string(monitor.StatusDown):
 		color = badgeRed
 	}

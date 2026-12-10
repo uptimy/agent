@@ -15,6 +15,8 @@ Every alert is saved with the status change that caused it and then delivered to
 
 **Thresholds:** a healthcheck goes down after `failure_threshold` failed checks in a row (2 by default) and comes back up after `recovery_threshold` good ones (1 by default). Raise the recovery threshold for a target that flaps, so it doesn't send down/up pairs.
 
+**Degraded:** set **Degraded above (ms)** (`degraded_latency_ms` in YAML) on an HTTP, TCP, DNS or database check, and it's **Degraded** after `failure_threshold` checks in a row slower than that, and back to normal after `recovery_threshold` faster ones. A Kubernetes workload or Service with only some of its replicas ready is Degraded too; with none ready it's down. Slow checks count as up for uptime (failed ones still count as failed, even while the monitor shows Degraded). Degraded shows in orange on the dashboard and the status page, and in yellow on badges. Only channels with **Also alert when a monitor is degraded** hear about it ("is degraded", then "is back to normal"); every channel hears outages, and a monitor that comes back from down still slow is "back up, but degraded". Maintenance holds degraded alerts like down ones. On PagerDuty, degraded opens its own warning incident (dedup key `uptimy-agent/<id>/degraded`), separate from the outage's `uptimy-agent/<id>`, so an outage after it still pages; back up resolves both.
+
 **Reminders and acknowledging:** set **Remind while down** on a channel (every 15 minutes to once a day) to be reminded while a monitor stays down, so a muted channel or a missed message doesn't leave an outage unnoticed. **Acknowledge** on a down monitor stops the reminders for that outage and tells the channels who's on it. Reminders pause during maintenance, and the next status change ends both. PagerDuty tracks outages itself, so it doesn't get reminders.
 
 The webhook channel posts the alert as JSON:
@@ -27,12 +29,13 @@ The webhook channel posts the alert as JSON:
   "kind": "healthcheck",
   "target": "https://shop.example.com/health",
   "status": "down",
+  "previous_status": "up",
   "message": "unexpected status 503",
   "time": "2026-10-09T20:49:22.334Z"
 }
 ```
 
-Reminders and acknowledgements have `"status": "down"` and a `type` of `"reminder"` or `"acknowledged"`, with `down_since` and, for acknowledgements, `acknowledged_by`. Status changes have no `type`.
+`status` is `down`, `up` or `degraded`, and `previous_status` what it changed from. A recovery from down that left the monitor degraded has `"status": "up"` and `"still_degraded": true`. Reminders and acknowledgements have `"status": "down"` and a `type` of `"reminder"` or `"acknowledged"`, with `down_since` and, for acknowledgements, `acknowledged_by`. Status changes have no `type`.
 
 ## More services (Shoutrrr)
 

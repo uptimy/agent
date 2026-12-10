@@ -19,6 +19,7 @@ healthchecks:
     recovery_threshold: 2             # up again after 2 good ones (default 1)
     config:
       expected_status: "200"
+      degraded_latency_ms: 800        # Degraded after 3 checks in a row slower than this
       keyword: '"status":"ok"'
 
   # Internal services: reachable only from inside the cluster / project.

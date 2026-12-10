@@ -335,6 +335,23 @@ var migrations = []string{
 		max INTEGER,
 		PRIMARY KEY (monitor_id, date)
 	) WITHOUT ROWID;`,
+
+	// 11: channels that also hear when a monitor is degraded (slow, or only
+	// some replicas ready) and when it's back to normal.
+	`ALTER TABLE notifiers ADD COLUMN alert_on_degraded INTEGER NOT NULL DEFAULT 0;`,
+
+	// 12: the status each check left its monitor in, so Cloud sync needn't
+	// match results to events by time; and outages found without walking
+	// every up ↔ degraded change.
+	// Results of the last day get the status their check left (the latest
+	// event by the time it was done), so ones Cloud sync hasn't sent yet
+	// keep a down as down.
+	`ALTER TABLE results ADD COLUMN status TEXT NOT NULL DEFAULT '';
+	CREATE INDEX events_status_ts ON events(status, ts);
+	UPDATE results SET status = COALESCE((SELECT e.status FROM events e
+		WHERE e.monitor_id = results.monitor_id AND e.ts <= results.ts + results.latency_ms + 1000
+		ORDER BY e.ts DESC, e.id DESC LIMIT 1), '')
+	WHERE ts > CAST(strftime('%s', 'now') AS INTEGER) * 1000 - 86400000;`,
 }
 
 // migrationNotes, by migration number, say what a migration is about to

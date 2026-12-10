@@ -20,6 +20,7 @@ func init() {
 			{Key: "expected_status", Label: "Accepted status codes", Input: schema.Text, Placeholder: "200-399", Hint: "e.g. 200-299,301"},
 			{Key: "keyword", Label: "Response must contain", Input: schema.Text, Hint: "Optional keyword check", Wide: true},
 			{Key: "ignore_tls", Label: "Ignore TLS certificate errors", Input: schema.Switch, Wide: true},
+			degradedLatencyField,
 		},
 		// Request headers (e.g. auth) are set in YAML; they may carry secrets.
 		ExtraKeys: []string{"headers"},

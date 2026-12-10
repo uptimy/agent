@@ -33,6 +33,10 @@ const (
 	StatusUp      Status = "up"
 	StatusDown    Status = "down"
 	StatusPaused  Status = "paused"
+	// StatusDegraded: a healthcheck that works but is slow (over its
+	// degraded_latency_ms), or a workload with only some replicas ready.
+	// It counts as up for uptime.
+	StatusDegraded Status = "degraded"
 )
 
 // Source records where a monitor was defined.

@@ -3,7 +3,7 @@
 
 // Check types and notification channels are registered in Go and described
 // by /api/check-types and /api/notifier-types, so the UI doesn't list them.
-export type Status = "pending" | "up" | "down" | "paused";
+export type Status = "pending" | "up" | "degraded" | "down" | "paused";
 
 // ── Monitors ──────────────────────────────────────────────────────────────
 // A monitor is a healthcheck (the agent probes a target) or a heartbeat (a
@@ -277,6 +277,8 @@ export interface Notifier {
   monitor_ids: number[];
   /** Remind this often while a monitor stays down and nobody acknowledged it; 0 is off. */
   repeat_seconds: number;
+  /** Also alert when a monitor becomes degraded (slow, some replicas ready) and when it's back to normal. */
+  alert_on_degraded: boolean;
   health: ChannelHealth;
 }
 
