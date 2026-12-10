@@ -354,6 +354,14 @@ var migrations = []string{
 	WHERE ts > CAST(strftime('%s', 'now') AS INTEGER) * 1000 - 86400000;`,
 }
 
+// SnapshotTo writes a consistent copy of the database to path, which must
+// not exist, while the agent keeps running (VACUUM INTO). Other queries wait
+// for it: the store has one connection.
+func (s *Store) SnapshotTo(ctx context.Context, path string) error {
+	_, err := s.db.ExecContext(ctx, "VACUUM INTO ?", path)
+	return err
+}
+
 // migrationNotes, by migration number, say what a migration is about to
 // delete, so an upgrade logs it once.
 var migrationNotes = map[int]func(context.Context, *sql.Tx) ([]string, error){
