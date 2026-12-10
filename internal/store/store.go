@@ -339,6 +339,12 @@ var migrations = []string{
 	// 11: channels that also hear when a monitor is degraded (slow, or only
 	// some replicas ready) and when it's back to normal.
 	`ALTER TABLE notifiers ADD COLUMN alert_on_degraded INTEGER NOT NULL DEFAULT 0;`,
+
+	// 12: the status each check left its monitor in, so Cloud sync needn't
+	// match results to events by time; and outages found without walking
+	// every up ↔ degraded change.
+	`ALTER TABLE results ADD COLUMN status TEXT NOT NULL DEFAULT '';
+	CREATE INDEX events_status_ts ON events(status, ts);`,
 }
 
 // migrationNotes, by migration number, say what a migration is about to

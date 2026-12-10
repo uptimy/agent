@@ -176,7 +176,9 @@ type Outgoing struct {
 	MonitorID int64
 	// Unheard is set for a recovery whose outage this channel was alerted
 	// about, but never got any of those alerts: failed, expired or
-	// suppressed. A channel with no alerts about the outage at all (added
+	// suppressed. The outage runs from the last recovery the channel was
+	// sent, so one suppressed on the way (back up but still degraded, held
+	// in maintenance) doesn't hide a degraded alert sent before it. A channel with no alerts about the outage at all (added
 	// during it) still hears the recovery.
 	Unheard bool
 }
@@ -192,8 +194,9 @@ func (s *Store) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]
 			CASE WHEN a.status = 'up' THEN (SELECT COUNT(*) > 0 AND SUM(d2.state = 'sent') = 0
 				FROM alert_deliveries d2 JOIN alerts a2 ON a2.id = d2.alert_id
 				WHERE d2.notifier_id = d.notifier_id AND a2.monitor_id = a.monitor_id AND a2.id < a.id AND a2.status IN ('down', 'degraded')
-				AND a2.id > COALESCE((SELECT MAX(a4.id) FROM alerts a4
-					WHERE a4.monitor_id = a.monitor_id AND a4.id < a.id AND a4.status = 'up'), 0)) END
+				AND a2.id > COALESCE((SELECT MAX(a4.id) FROM alerts a4 JOIN alert_deliveries d4 ON d4.alert_id = a4.id
+					WHERE a4.monitor_id = a.monitor_id AND a4.id < a.id AND a4.status = 'up'
+					AND d4.notifier_id = d.notifier_id AND d4.state = 'sent'), 0)) END
 		FROM alert_deliveries d
 		JOIN alerts a ON a.id = d.alert_id
 		JOIN notifiers n ON n.id = d.notifier_id

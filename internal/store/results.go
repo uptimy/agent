@@ -12,8 +12,8 @@ import (
 // InsertResult records a healthcheck result.
 func (s *Store) InsertResult(ctx context.Context, r monitor.Result) error {
 	_, err := s.db.ExecContext(ctx,
-		"INSERT INTO results (monitor_id, ts, ok, latency_ms, message, status_code, error_class) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		r.MonitorID, r.Time.UnixMilli(), r.OK, r.LatencyMS, r.Message, r.StatusCode, r.ErrorClass)
+		"INSERT INTO results (monitor_id, ts, ok, latency_ms, message, status_code, error_class, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		r.MonitorID, r.Time.UnixMilli(), r.OK, r.LatencyMS, r.Message, r.StatusCode, r.ErrorClass, r.Status)
 	if err != nil {
 		return err
 	}
@@ -122,15 +122,22 @@ func (s *Store) ListEvents(ctx context.Context, monitorID int64, limit int) ([]m
 }
 
 // ListOutageEvents returns the newest outages and their recoveries, newest
-// first: every down, and the up or degraded right after one (pauses
-// between don't count). Slowness (up ↔ degraded) is left out before the
-// limit, so a monitor flapping around its threshold can't push outages out.
+// first: the newest limit downs (by index, however much up ↔ degraded
+// flapping there is), each with the up or degraded right after it (pauses
+// between don't count).
 func (s *Store) ListOutageEvents(ctx context.Context, limit int) ([]monitor.Event, error) {
-	return s.queryEvents(ctx, `SELECT id, monitor_id, ts, status, message FROM
-		(SELECT *, LAG(status) OVER (PARTITION BY monitor_id ORDER BY ts, id) AS prev
-			FROM events WHERE status IN ('up', 'degraded', 'down'))
-		WHERE status = 'down' OR prev = 'down'
-		ORDER BY ts DESC, id DESC LIMIT ?`, limit)
+	return s.queryEvents(ctx, `WITH downs AS (
+			SELECT id, monitor_id, ts FROM events WHERE status = 'down' ORDER BY ts DESC, id DESC LIMIT ?),
+		recoveries AS (
+			SELECT (SELECT n.id FROM events n
+				WHERE n.monitor_id = d.monitor_id AND n.ts >= d.ts AND (n.ts > d.ts OR n.id > d.id)
+					AND n.status IN ('up', 'degraded', 'down')
+				ORDER BY n.ts, n.id LIMIT 1) AS id
+			FROM downs d)
+		SELECT id, monitor_id, ts, status, message FROM events
+		WHERE id IN (SELECT id FROM downs)
+			OR (id IN (SELECT id FROM recoveries) AND status != 'down')
+		ORDER BY ts DESC, id DESC LIMIT ?`, limit, limit)
 }
 
 func (s *Store) queryEvents(ctx context.Context, q string, args ...any) ([]monitor.Event, error) {

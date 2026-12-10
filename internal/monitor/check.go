@@ -139,6 +139,9 @@ type Result struct {
 	// ErrorClass is why a failed check failed (timeout, dns, tls, connect,
 	// http_5xx, http_4xx, assertion, other); "" when it was up.
 	ErrorClass string `json:"error_class,omitempty"`
+	// Status is the monitor's status after this check (down only once
+	// failures reach the threshold), for Cloud sync; not in the API.
+	Status Status `json:"-"`
 }
 
 // StatusRange is an inclusive HTTP status code range.

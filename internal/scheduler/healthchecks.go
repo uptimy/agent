@@ -106,12 +106,6 @@ func (s *Scheduler) probe(ctx context.Context, r *healthcheckRunner, m monitor.M
 		MonitorID: m.ID, Time: start.UTC(), OK: out.OK, LatencyMS: latency.Milliseconds(), Message: out.Message,
 		StatusCode: out.StatusCode, ErrorClass: out.ErrorClass,
 	}
-	if err := s.store.InsertResult(ctx, res); err != nil {
-		s.log.Error("saving result", "monitor", m.Name, "err", err)
-	}
-	s.hub.Publish(events.Message{Type: "result", MonitorID: m.ID, Data: res})
-	s.countCheck(m.ID, res.OK, latency, start)
-
 	slowBy := ""
 	switch {
 	case !res.OK:
@@ -126,6 +120,13 @@ func (s *Scheduler) probe(ctx context.Context, r *healthcheckRunner, m monitor.M
 	next := nextStatus(r, c, prev, res.OK, slowBy != "")
 	r.current = next
 	r.mu.Unlock()
+
+	res.Status = next
+	if err := s.store.InsertResult(ctx, res); err != nil {
+		s.log.Error("saving result", "monitor", m.Name, "err", err)
+	}
+	s.hub.Publish(events.Message{Type: "result", MonitorID: m.ID, Data: res})
+	s.countCheck(m.ID, res.OK, latency, start)
 
 	message := res.Message
 	if next == monitor.StatusDegraded {

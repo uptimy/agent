@@ -350,8 +350,17 @@ func TestStillDegradedRecoveryOfAHeldOutageIsSuppressed(t *testing.T) {
 	if len(states) != 2 || !slices.Contains(states, notify.DeliverySuppressed) || !slices.Contains(states, notify.DeliveryHeld) {
 		t.Fatalf("back up but degraded: %v, want the recovery suppressed and the degraded alert held", states)
 	}
+	time.Sleep(50 * time.Millisecond)
 	if got := s.received(); len(got) != 1 {
 		t.Fatalf("sent %+v, want only the first degraded alert", got)
+	}
+
+	// Then back to normal, still in the window: the channel heard
+	// "degraded", so it hears this recovery (PagerDuty resolves).
+	up := f.alert(monitor.StatusUp, false, time.Hour)
+	f.waitState(up, "pagerduty", notify.DeliverySent)
+	if got := s.received(); len(got) != 2 || got[1].Status != "up" {
+		t.Fatalf("sent %+v, want degraded, then up", got)
 	}
 }
 

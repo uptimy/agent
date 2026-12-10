@@ -251,8 +251,9 @@ func TestFirstCycleSetsUpMirrorsAndUploads(t *testing.T) {
 	}
 
 	at := e.now.Add(-10 * time.Minute)
-	for i, ok := range []bool{true, false, false} {
-		if err := e.st.InsertResult(ctx, monitor.Result{MonitorID: db.ID, Time: at.Add(time.Duration(i) * time.Minute), OK: ok, LatencyMS: 4, Message: "refused"}); err != nil {
+	for i, st := range []monitor.Status{monitor.StatusUp, monitor.StatusUp, monitor.StatusDown} {
+		ok := i == 0
+		if err := e.st.InsertResult(ctx, monitor.Result{MonitorID: db.ID, Time: at.Add(time.Duration(i) * time.Minute), OK: ok, LatencyMS: 4, Message: "refused", Status: st}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -436,29 +437,34 @@ func TestResultCarriesTheStatusItCaused(t *testing.T) {
 	api := e.monitor(t, healthcheck("api", "http", "http://api.local/health"))
 	e.s.cycle(ctx)
 	started := e.now.Add(-time.Minute)
-	_ = e.st.InsertResult(ctx, monitor.Result{MonitorID: api.ID, Time: started, OK: false, LatencyMS: 3000})
+	_ = e.st.InsertResult(ctx, monitor.Result{MonitorID: api.ID, Time: started, OK: false, LatencyMS: 3000, Status: monitor.StatusDown})
 	if _, err := e.st.InsertEvent(ctx, monitor.Event{MonitorID: api.ID, Time: started.Add(3050 * time.Millisecond), Status: monitor.StatusDown}); err != nil {
 		t.Fatal(err)
 	}
 	e.s.cycle(ctx)
-	if got := e.lastUpload().Healthchecks; len(got) != 1 || got[0].Status != "down" {
+	got := e.lastUpload().Healthchecks
+	if len(got) != 1 || got[0].Status != "down" {
 		t.Fatalf("uploaded %+v, want the result that took it down marked down", got)
+	}
+	if since := got[0].StatusSince; since == nil || !since.Equal(started.Add(3050*time.Millisecond).Truncate(time.Millisecond)) {
+		t.Fatalf("status since %v, want when it went down", since)
 	}
 }
 
-// A check run right after another (Check now) changes the status within the
-// first one's lookup window; the first result still carries its own change.
+// A check run right after another (Check now) changes the status before the
+// first result is uploaded, even in the same millisecond as the first one's
+// change; each result still carries its own status.
 func TestResultIgnoresTheNextChecksStatus(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	api := e.monitor(t, healthcheck("api", "http", "http://api.local/health"))
 	e.s.cycle(ctx)
 	first := e.now.Add(-time.Minute)
-	second := first.Add(200 * time.Millisecond)
-	_ = e.st.InsertResult(ctx, monitor.Result{MonitorID: api.ID, Time: first, OK: true, LatencyMS: 100})
-	_ = e.st.InsertResult(ctx, monitor.Result{MonitorID: api.ID, Time: second, OK: true, LatencyMS: 10})
+	second := first.Add(110 * time.Millisecond)
+	_ = e.st.InsertResult(ctx, monitor.Result{MonitorID: api.ID, Time: first, OK: true, LatencyMS: 100, Status: monitor.StatusDegraded})
+	_ = e.st.InsertResult(ctx, monitor.Result{MonitorID: api.ID, Time: second, OK: true, LatencyMS: 10, Status: monitor.StatusUp})
 	for _, ev := range []monitor.Event{
-		{MonitorID: api.ID, Time: first.Add(110 * time.Millisecond), Status: monitor.StatusDegraded},
+		{MonitorID: api.ID, Time: second, Status: monitor.StatusDegraded},
 		{MonitorID: api.ID, Time: second.Add(20 * time.Millisecond), Status: monitor.StatusUp},
 	} {
 		if _, err := e.st.InsertEvent(ctx, ev); err != nil {
