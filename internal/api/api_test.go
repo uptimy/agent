@@ -244,6 +244,19 @@ func TestStatusPageShowsOnlyRealRecoveries(t *testing.T) {
 	for i, s := range statuses {
 		st.InsertEvent(ctx, monitor.Event{MonitorID: m.ID, Time: base.Add(time.Duration(i) * time.Second), Status: s})
 	}
+	// A private monitor's outages, more than the event limit, don't push the
+	// public one's out.
+	private := createTCP(t, st, "Internal", "y:1", monitor.SourceUI)
+	private.Public = false
+	if _, err := st.UpdateMonitor(ctx, private); err != nil {
+		t.Fatal(err)
+	}
+	later := base.Add(time.Duration(len(statuses)) * time.Second)
+	for i := range 250 {
+		for j, s := range []monitor.Status{monitor.StatusDown, monitor.StatusUp} {
+			st.InsertEvent(ctx, monitor.Event{MonitorID: private.ID, Time: later.Add(time.Duration(2*i+j) * time.Second), Status: s})
+		}
+	}
 	code, body := c.do("GET", "/api/status", nil)
 	if code != 200 {
 		t.Fatalf("status: %d", code)

@@ -137,7 +137,11 @@ func (s *Server) publicStatus(w http.ResponseWriter, r *http.Request) {
 	// shown as up: the page shows outages, and a monitor's current Degraded.
 	shown := []publicEvent{}
 	if settings.ShowEvents {
-		events, err := s.Store.ListOutageEvents(r.Context(), 200)
+		ids := make([]int64, 0, len(names))
+		for id := range names {
+			ids = append(ids, id)
+		}
+		events, err := s.Store.ListOutageEvents(r.Context(), ids, 200)
 		if err != nil {
 			s.internalError(w, r, err)
 			return
