@@ -1,6 +1,6 @@
 # Backups
 
-Everything the agent knows lives in one SQLite database in `DATA_DIR`: monitors, their history, alert channels, users and the status page. Snapshots copy it while the agent runs.
+Everything the agent knows lives in one SQLite database in `DATA_DIR`: monitors, their history, alert channels, users and the status page. Snapshots copy it while the agent runs, and `uptimy-agent restore` puts one back.
 
 ## Snapshots
 
@@ -22,7 +22,7 @@ Set an S3-compatible bucket and each snapshot is uploaded to it right after it's
 | `S3_REGION` | The bucket's region; `us-east-1` if unset. R2 takes `auto` |
 | `S3_BUCKET` | The bucket, which must exist |
 | `S3_PREFIX` | A folder in the bucket, like `agents/prod`; optional |
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Keys that can put objects in the bucket. Nothing else is needed: the agent never lists, reads or deletes there |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Keys that can put objects in the bucket. [Restoring](#restore) from it also needs list and read; nothing ever deletes there |
 
 With Helm, set `snapshots.s3.endpoint`, `bucket` (and `region`, `prefix`), and put the keys in a Secret named by `snapshots.s3.existingSecret`:
 
@@ -34,6 +34,32 @@ kubectl -n monitoring create secret generic uptimy-agent-s3 \
 Objects are named like the local files, under the prefix (`agents/prod/uptimy-agent-20261210T150405.123Z.db`), and requests use path-style addresses (`endpoint/bucket/key`), which all of these services accept. The agent never deletes from the bucket: set a lifecycle rule on the bucket to expire old snapshots (30 days is plenty). Keys that can only put objects still can overwrite one, so to protect snapshots from a stolen key, turn on versioning or object lock (immutable retention) for the bucket.
 
 **Settings → Backups** shows the bucket, and whether each snapshot kept is uploaded. A failed upload keeps the snapshot and is retried an hour later, without taking a new one while that snapshot is still recent. When `SNAPSHOT_EVERY` is an hour or less, the next attempt takes and uploads a new snapshot instead, and the one that failed stays local only. In Prometheus, alert when `uptimy_agent_snapshot_last_upload_timestamp_seconds` is older than twice `SNAPSHOT_EVERY`.
+
+## Restore
+
+`uptimy-agent restore` puts a snapshot in place of the database. Stop the agent first, then run it with the same `DATA_DIR` (and `S3_*` settings, to restore from the bucket):
+
+```sh
+uptimy-agent restore /data/snapshots/uptimy-agent-20261210T150405.123Z.db   # a local snapshot
+uptimy-agent restore s3://my-backups/agents/prod/uptimy-agent-20261210T150405.123Z.db
+uptimy-agent restore latest   # the newest snapshot in S3_BUCKET under S3_PREFIX
+```
+
+The snapshot is checked before anything changes: a damaged file, something that isn't an agent database, or a snapshot from a newer agent version than this one is refused. The database it replaces is kept next to it as `uptimy-agent.db.before-restore-<time>`. Start the agent and it picks up from the snapshot, upgrading it if it came from an older version.
+
+With Docker, run it in a one-off container on the agent's volume while the agent's container is stopped:
+
+```sh
+docker stop uptimy-agent
+docker run --rm -v uptimy-agent:/data ghcr.io/uptimy/agent restore /data/snapshots/uptimy-agent-20261210T150405.123Z.db
+docker start uptimy-agent
+```
+
+### On Kubernetes
+
+Set `restore.fromLatest: true` with `snapshots.s3`, and an init container restores the newest snapshot from the bucket whenever the pod starts on a volume with no database: after losing the volume, or when moving the agent to another cluster. It does nothing when there already is a database, or when the bucket has no snapshot yet, so it's safe to leave on. Its keys need to list and read the bucket.
+
+To roll back to a particular snapshot instead, scale the agent to zero and run the restore in a pod that mounts its volume, or delete the volume's database so the init container restores the newest one.
 
 ## Keep them private
 

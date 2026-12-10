@@ -38,7 +38,11 @@ func TestUploadToS3(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	remote, err := s3.Get(ctx, "agents/test/"+snap.File)
+	got := filepath.Join(t.TempDir(), "got.db")
+	if err := s3.Download(ctx, "agents/test/"+snap.File, got); err != nil {
+		t.Fatal(err)
+	}
+	remote, err := os.ReadFile(got)
 	if err != nil {
 		t.Fatal(err)
 	}

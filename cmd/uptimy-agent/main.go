@@ -48,6 +48,9 @@ func main() {
 		case "validate":
 			// Check a monitors file in CI, without starting the agent.
 			os.Exit(validate(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		case "restore":
+			// Put a snapshot in place of the database, with the agent stopped.
+			os.Exit(restore(os.Args[2:], os.Stdout, os.Stderr))
 		case "reset-2fa":
 			// For a user, the only admin included, who lost both their
 			// phone and their recovery codes.
@@ -129,10 +132,7 @@ func run(log *slog.Logger) error {
 	var snapshots *backup.Snapshotter
 	if cfg.SnapshotEvery > 0 {
 		snapshots = &backup.Snapshotter{DB: st, Dir: cfg.SnapshotDir(), Every: cfg.SnapshotEvery, Keep: cfg.SnapshotKeep, Log: log}
-		if s3 := cfg.S3; s3 != nil {
-			snapshots.S3 = &backup.S3{Endpoint: s3.Endpoint, Region: s3.Region, Bucket: s3.Bucket, Prefix: s3.Prefix,
-				AccessKey: s3.AccessKey, SecretKey: s3.SecretKey}
-		}
+		snapshots.S3 = bucket(cfg)
 		log.Info("database snapshots enabled", "every", cfg.SnapshotEvery, "keep", cfg.SnapshotKeep, "dir", cfg.SnapshotDir(),
 			"upload_to", snapshots.Status().UploadTo)
 		go snapshots.Run(ctx)
