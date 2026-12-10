@@ -263,6 +263,18 @@ func (s *Store) StatusAt(ctx context.Context, monitorID int64, t time.Time) (sta
 	return status, fromMillis(ts), true, nil
 }
 
+// NextResultAt is when the monitor's first check after t started; ok is
+// false if none has yet.
+func (s *Store) NextResultAt(ctx context.Context, monitorID int64, t time.Time) (next time.Time, ok bool, err error) {
+	var ts sql.NullInt64
+	err = s.db.QueryRowContext(ctx, "SELECT MIN(ts) FROM results WHERE monitor_id = ? AND ts > ?",
+		monitorID, t.UnixMilli()).Scan(&ts)
+	if err != nil || !ts.Valid {
+		return time.Time{}, false, err
+	}
+	return fromMillis(ts.Int64), true, nil
+}
+
 func optMillis(v sql.NullInt64) *time.Time {
 	if !v.Valid {
 		return nil

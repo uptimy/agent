@@ -293,6 +293,26 @@ func TestHeldOutageAndRecoveryAreBothSuppressed(t *testing.T) {
 	}
 }
 
+// A channel that heard "degraded" before maintenance still needs the
+// recovery when the monitor went down and came back during the window.
+func TestRecoveryAfterADegradedAlertGotThrough(t *testing.T) {
+	f := newFixture(t)
+	s := newSink(t)
+	n := f.channel("pagerduty", s.URL)
+	n.AlertOnDegraded = true
+	if _, err := f.st.UpdateNotifier(context.Background(), n); err != nil {
+		t.Fatal(err)
+	}
+	f.waitState(f.alert(monitor.StatusDegraded, false, time.Hour), "pagerduty", notify.DeliverySent)
+	down := f.alert(monitor.StatusDown, true, time.Hour)
+	up := f.alert(monitor.StatusUp, false, time.Hour)
+	f.waitState(down, "pagerduty", notify.DeliverySuppressed)
+	f.waitState(up, "pagerduty", notify.DeliverySent)
+	if got := s.received(); len(got) != 2 || got[1].Status != "up" {
+		t.Fatalf("sent %+v, want degraded, then up", got)
+	}
+}
+
 func TestRetryNow(t *testing.T) {
 	f := newFixture(t)
 	s := newSink(t, 404)

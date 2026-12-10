@@ -112,15 +112,18 @@ func (c *Check) normalize() error {
 	if !ok {
 		return fmt.Errorf("unsupported check type %q", c.Type)
 	}
-	if ms := c.Config.DegradedLatencyMS; ms < 0 || ms >= c.TimeoutSeconds*1000 {
-		return errors.New("degraded above must be below the timeout")
-	}
 	if err := ct.Normalize(c); err != nil {
 		return err
 	}
 	var err error
-	c.Config, err = c.Config.onlyKeys(ct.keys())
-	return err
+	if c.Config, err = c.Config.onlyKeys(ct.keys()); err != nil {
+		return err
+	}
+	// After onlyKeys: a type without the setting has dropped it.
+	if ms := c.Config.DegradedLatencyMS; ms < 0 || ms >= c.TimeoutSeconds*1000 {
+		return errors.New("degraded above must be below the timeout")
+	}
+	return nil
 }
 
 // Result is the outcome of one healthcheck probe.

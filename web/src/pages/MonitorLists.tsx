@@ -107,11 +107,11 @@ function ListPage<T extends { name: string; status: Status }>({
                 options={[
                   { value: "all", label: "All", count: searched.length },
                   { value: "up", label: "Healthy", count: chipCounts.up },
-                  ...(chipCounts.degraded
+                  ...(chipCounts.degraded || status === "degraded"
                     ? [{ value: "degraded" as const, label: "Degraded", count: chipCounts.degraded }]
                     : []),
                   { value: "down", label: "Down", count: chipCounts.down },
-                  ...(chipCounts.pending
+                  ...(chipCounts.pending || status === "pending"
                     ? [{ value: "pending" as const, label: "Waiting", count: chipCounts.pending }]
                     : []),
                   { value: "paused", label: "Paused", count: chipCounts.paused },

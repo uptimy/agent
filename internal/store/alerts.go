@@ -23,7 +23,9 @@ import (
 // Outage alerts go to every channel that covers the monitor; slowness
 // alerts (Alert.Slowness) only to those that alert on degraded. A recovery
 // whose down or degraded alert a channel is still holding for maintenance
-// is news to nobody: both are suppressed on that channel.
+// is news to nobody: both are suppressed on that channel, unless the
+// channel heard of the problem before the window (degraded, then down in
+// maintenance), so it still needs the recovery.
 func (s *Store) InsertEventAlert(ctx context.Context, e monitor.Event, alerts []notify.Alert, inMaintenance bool, maxAge time.Duration) (monitor.Event, error) {
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
@@ -56,10 +58,17 @@ func (s *Store) InsertEventAlert(ctx context.Context, e monitor.Event, alerts []
 						return err
 					}
 					if held != 0 {
-						state, detail = notify.DeliverySuppressed, "recovered during maintenance"
-						done = new(now.UnixMilli())
+						heard, err := heardProblemBefore(ctx, tx, nid, e.MonitorID, held)
+						if err != nil {
+							return err
+						}
+						suppressed := "recovered during maintenance"
+						if !heard {
+							state, detail = notify.DeliverySuppressed, suppressed
+							done = new(now.UnixMilli())
+						}
 						if _, err := tx.ExecContext(ctx, `UPDATE alert_deliveries SET state = ?, detail = ?, done_at = ?
-							WHERE alert_id = ? AND notifier_id = ?`, notify.DeliverySuppressed, detail, *done, held, nid); err != nil {
+							WHERE alert_id = ? AND notifier_id = ?`, notify.DeliverySuppressed, suppressed, now.UnixMilli(), held, nid); err != nil {
 							return err
 						}
 					}
@@ -124,6 +133,20 @@ func heldAlertBefore(ctx context.Context, tx *sql.Tx, notifierID, monitorID, bef
 		return 0, nil
 	}
 	return id, err
+}
+
+// heardProblemBefore reports whether a channel was sent a down or degraded
+// alert for a monitor before alert id before, and no recovery since.
+func heardProblemBefore(ctx context.Context, tx *sql.Tx, notifierID, monitorID, before int64) (bool, error) {
+	var status string
+	err := tx.QueryRowContext(ctx, `SELECT a.status FROM alert_deliveries d JOIN alerts a ON a.id = d.alert_id
+		WHERE d.notifier_id = ? AND a.monitor_id = ? AND a.id < ? AND a.type = ''
+			AND a.status IN ('down', 'degraded', 'up') AND d.state NOT IN (?, ?)
+		ORDER BY a.id DESC LIMIT 1`, notifierID, monitorID, before, notify.DeliveryHeld, notify.DeliverySuppressed).Scan(&status)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return status != string(monitor.StatusUp), err
 }
 
 func queryIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]int64, error) {

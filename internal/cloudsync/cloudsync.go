@@ -947,6 +947,15 @@ func (s *Syncer) healthcheckStatus(ctx context.Context, r monitor.Result) (strin
 	// A result is stamped when its check started; the status change it causes
 	// is recorded once the check is done, up to its latency later.
 	decided := r.Time.Add(time.Duration(r.LatencyMS)*time.Millisecond + statusSlack)
+	// A monitor's checks run one at a time, so a change after the next one
+	// started (a Check now right after) isn't this result's.
+	next, ok, err := s.Store.NextResultAt(ctx, r.MonitorID, r.Time)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if ok && next.Before(decided) {
+		decided = next.Add(-time.Millisecond)
+	}
 	status, since, _, err := s.Store.StatusAt(ctx, r.MonitorID, decided)
 	if err != nil {
 		return "", time.Time{}, err

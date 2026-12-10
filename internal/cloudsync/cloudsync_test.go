@@ -446,6 +446,35 @@ func TestResultCarriesTheStatusItCaused(t *testing.T) {
 	}
 }
 
+// A check run right after another (Check now) changes the status within the
+// first one's lookup window; the first result still carries its own change.
+func TestResultIgnoresTheNextChecksStatus(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	api := e.monitor(t, healthcheck("api", "http", "http://api.local/health"))
+	e.s.cycle(ctx)
+	first := e.now.Add(-time.Minute)
+	second := first.Add(200 * time.Millisecond)
+	_ = e.st.InsertResult(ctx, monitor.Result{MonitorID: api.ID, Time: first, OK: true, LatencyMS: 100})
+	_ = e.st.InsertResult(ctx, monitor.Result{MonitorID: api.ID, Time: second, OK: true, LatencyMS: 10})
+	for _, ev := range []monitor.Event{
+		{MonitorID: api.ID, Time: first.Add(110 * time.Millisecond), Status: monitor.StatusDegraded},
+		{MonitorID: api.ID, Time: second.Add(20 * time.Millisecond), Status: monitor.StatusUp},
+	} {
+		if _, err := e.st.InsertEvent(ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.s.cycle(ctx)
+	var statuses []string
+	for _, h := range e.lastUpload().Healthchecks {
+		statuses = append(statuses, h.Status)
+	}
+	if strings.Join(statuses, ",") != "degraded,up" {
+		t.Fatalf("statuses %v, want degraded, then up", statuses)
+	}
+}
+
 // Cloud shows the HTTP status of every result and why failures failed; a
 // result that's up has no error class to send.
 func TestUploadsCarryStatusCodeAndErrorClass(t *testing.T) {

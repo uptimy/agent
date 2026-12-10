@@ -234,6 +234,11 @@ func TestMaintenanceHoldsDegradedAlerts(t *testing.T) {
 		}
 		eventually(t, string(want), status(want))
 	}
+	// The status changes before its event and alert are stored (together).
+	eventually(t, "the last degraded alert held", func() bool {
+		events, err := f.store.ListEvents(ctx, m.ID, 10)
+		return err == nil && len(events) == 4
+	})
 	select {
 	case a := <-f.alerts:
 		t.Fatalf("alerted during maintenance: %+v", a)
