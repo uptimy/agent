@@ -178,10 +178,7 @@ func TestRunWaitsForEvery(t *testing.T) {
 	done := make(chan struct{})
 	go func() { s.Run(ctx); close(done) }()
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if len(s.Status().Snapshots) == 1 {
-			break
-		}
+	for len(s.Status().Snapshots) != 1 {
 		if time.Now().After(deadline) {
 			t.Fatal("no first snapshot")
 		}
