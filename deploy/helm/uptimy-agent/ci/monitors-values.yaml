@@ -28,3 +28,11 @@ extraEnv:
   - name: PG_PASSWORD
     valueFrom:
       secretKeyRef: { name: postgres-monitor, key: password }
+snapshots:
+  enabled: true
+  s3:
+    endpoint: https://s3.eu-central-1.amazonaws.com
+    region: eu-central-1
+    bucket: uptimy-agent-backups
+    prefix: agents/ci
+    existingSecret: uptimy-agent-s3

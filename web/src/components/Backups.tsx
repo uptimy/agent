@@ -32,7 +32,7 @@ export function BackupsCard() {
           </CardTitle>
           <CardDescription>
             {b?.enabled
-              ? `A snapshot of the database every ${formatInterval(b.every_seconds ?? 0)}, keeping the newest ${b.keep}, in the snapshots folder next to it.`
+              ? `A snapshot of the database every ${formatInterval(b.every_seconds ?? 0)}, keeping the newest ${b.keep}, in the snapshots folder next to it${b.upload_to ? `, each uploaded to ${b.upload_to}` : ""}.`
               : "Snapshots of the database: monitors, history, channels and users."}
           </CardDescription>
         </div>
@@ -50,14 +50,15 @@ export function BackupsCard() {
         />
         {b && !b.enabled && (
           <p className="text-sm text-muted-foreground">
-            Off. Set <code className="font-mono text-xs">SNAPSHOT_EVERY</code> (for example 6h) to turn them on.
+            Off. Set <code className="font-mono text-xs">SNAPSHOT_EVERY</code> (for example 6h), or an S3 bucket to
+            upload them to, to turn them on.
           </p>
         )}
         {b?.enabled && (
           <div className="flex flex-col gap-3">
             {b.error && b.error_at && (
               <p role="alert" className="text-sm text-down">
-                The last snapshot failed {timeAgo(b.error_at)}: {b.error}
+                The last attempt failed {timeAgo(b.error_at)}: {b.error}
               </p>
             )}
             {b.snapshots.length === 0 ? (
@@ -65,10 +66,19 @@ export function BackupsCard() {
             ) : (
               <ul className="-my-2 divide-y text-sm">
                 {b.snapshots.map((s) => (
-                  <li key={s.file} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2">
-                    <span data-tip={formatDateTime(s.at)}>{timeAgo(s.at)}</span>
-                    <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{s.file}</span>
-                    <span className="tabular-nums text-muted-foreground">{formatSize(s.size)}</span>
+                  <li key={s.file} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 py-2">
+                    <span className="w-24 shrink-0" data-tip={formatDateTime(s.at)}>
+                      {timeAgo(s.at)}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{s.file}</span>
+                    <span className="flex gap-3 text-muted-foreground">
+                      {b.upload_to && (
+                        <span className={s.uploaded ? undefined : "text-paused"}>
+                          {s.uploaded ? "Uploaded" : "Not uploaded"}
+                        </span>
+                      )}
+                      <span className="tabular-nums">{formatSize(s.size)}</span>
+                    </span>
                   </li>
                 ))}
               </ul>

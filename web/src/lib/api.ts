@@ -414,12 +414,16 @@ export interface Snapshot {
   file: string;
   size: number;
   at: string;
+  /** In the S3 bucket (only with upload_to). */
+  uploaded: boolean;
 }
 
 export interface Backups {
   enabled: boolean;
   every_seconds?: number;
   keep?: number;
+  /** s3://bucket/prefix when snapshots are uploaded. */
+  upload_to?: string;
   /** Newest first. */
   snapshots: Snapshot[];
   /** Why the last attempt failed; gone once one succeeds. */

@@ -32,7 +32,15 @@ jobs:
       AGENT_TEST_POSTGRES_URL: postgres://postgres:testpw@localhost:5432/postgres?sslmode=disable
       AGENT_TEST_MYSQL_URL: mysql://root:testpw@127.0.0.1:3306/mysql
       AGENT_TEST_REDIS_URL: redis://localhost:6379
+      AGENT_TEST_S3_ENDPOINT: http://127.0.0.1:7070
+      AGENT_TEST_S3_ACCESS_KEY: testkey
+      AGENT_TEST_S3_SECRET_KEY: testsecret
     steps:
+      # An S3-compatible server for snapshot uploads (MinIO no longer
+      # publishes images). A step, not a service: it needs arguments.
+      - run: >-
+          docker run -d -p 7070:7070 -e ROOT_ACCESS_KEY_ID=testkey -e ROOT_SECRET_ACCESS_KEY=testsecret
+          --entrypoint sh versity/versitygw:v1.12.0 -c 'mkdir -p /data && exec versitygw posix /data'
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:

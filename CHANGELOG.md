@@ -6,6 +6,7 @@ Notable changes to Uptimy Agent. The format follows [Keep a Changelog](https://k
 
 ### Added
 - **Database snapshots.** Set `SNAPSHOT_EVERY` (Helm `snapshots.enabled`, every 6h) and the agent writes a consistent copy of its database to `DATA_DIR/snapshots` while it runs, keeping the newest `SNAPSHOT_KEEP` (4). **Settings → Backups** lists them, shows why the last attempt failed, and takes one on demand; `/metrics` has `uptimy_agent_snapshot_last_success_timestamp_seconds`. See [Backups](docs/backups.md).
+- **Upload snapshots to S3.** Set `S3_ENDPOINT`, `S3_BUCKET` and keys (Helm `snapshots.s3`, keys from a Secret) and each snapshot is uploaded to that bucket, so the agent survives losing its volume. Works with AWS S3, Cloudflare R2, Backblaze B2, DigitalOcean Spaces and MinIO. A failed upload is retried an hour later; Settings → Backups shows what's uploaded, and `/metrics` has `uptimy_agent_snapshot_last_upload_timestamp_seconds`.
 
 ## [0.4.0] - 2026-12-10
 

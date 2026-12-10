@@ -55,6 +55,8 @@ type Config struct {
 	// DataDir/snapshots, keeping the newest SnapshotKeep; 0 is off.
 	SnapshotEvery time.Duration
 	SnapshotKeep  int
+	// S3 is where each snapshot is uploaded; nil without S3_BUCKET.
+	S3 *S3
 
 	// AgentName labels this agent in Uptimy (consent screen, heartbeat name).
 	// Defaults to the hostname, which in Kubernetes is a random pod name.
@@ -115,6 +117,13 @@ func Load() (Config, error) {
 			return c, fmt.Errorf("SNAPSHOT_EVERY must be at least 10m")
 		}
 	}
+	if c.S3, err = loadS3(); err != nil {
+		return c, err
+	}
+	// Uploading to S3 is what snapshots are for there: every 6h unless set.
+	if c.S3 != nil && c.SnapshotEvery == 0 {
+		c.SnapshotEvery = 6 * time.Hour
+	}
 	if c.SnapshotKeep, err = envInt("SNAPSHOT_KEEP", 4); err != nil {
 		return c, err
 	}
@@ -170,6 +179,45 @@ func ParseTrustedProxies(v string) ([]netip.Prefix, error) {
 		}
 	}
 	return out, nil
+}
+
+// S3 is an S3-compatible bucket for snapshots.
+type S3 struct {
+	Endpoint  string
+	Region    string
+	Bucket    string
+	Prefix    string // empty, or ends with /
+	AccessKey string
+	SecretKey string
+}
+
+// loadS3 reads S3_*: nil if none is set, an error if some are missing.
+func loadS3() (*S3, error) {
+	s := &S3{
+		Endpoint: os.Getenv("S3_ENDPOINT"), Region: os.Getenv("S3_REGION"), Bucket: os.Getenv("S3_BUCKET"),
+		Prefix: strings.Trim(os.Getenv("S3_PREFIX"), "/"), AccessKey: os.Getenv("S3_ACCESS_KEY_ID"), SecretKey: os.Getenv("S3_SECRET_ACCESS_KEY"),
+	}
+	if *s == (S3{}) {
+		return nil, nil
+	}
+	var missing []string
+	for _, v := range []struct{ name, value string }{
+		{"S3_ENDPOINT", s.Endpoint}, {"S3_BUCKET", s.Bucket}, {"S3_ACCESS_KEY_ID", s.AccessKey}, {"S3_SECRET_ACCESS_KEY", s.SecretKey},
+	} {
+		if v.value == "" {
+			missing = append(missing, v.name)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("uploading snapshots to S3 also needs %s", strings.Join(missing, ", "))
+	}
+	if !strings.HasPrefix(s.Endpoint, "https://") && !strings.HasPrefix(s.Endpoint, "http://") {
+		return nil, fmt.Errorf("S3_ENDPOINT must start with https:// (like https://s3.eu-central-1.amazonaws.com)")
+	}
+	if s.Prefix != "" {
+		s.Prefix += "/"
+	}
+	return s, nil
 }
 
 // DatabasePath is where the SQLite database lives.

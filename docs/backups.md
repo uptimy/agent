@@ -10,6 +10,31 @@ While a snapshot is written, other work on the database waits for it. That's wel
 
 **Settings → Backups** lists the snapshots kept, says when the last attempt failed and why, and has **Take a snapshot now** (admins), for example before an upgrade. A failed attempt is retried after an hour, or sooner if `SNAPSHOT_EVERY` is shorter. In Prometheus, alert when `uptimy_agent_snapshot_last_success_timestamp_seconds` is older than twice `SNAPSHOT_EVERY`.
 
-Snapshots sit on the same volume as the database, so they protect against a bad upgrade or a mistaken delete, not against losing the volume. Copy them somewhere else if that matters (`kubectl cp`, a volume snapshot, a backup job).
+Snapshots sit on the same volume as the database, so on their own they protect against a bad upgrade or a mistaken delete, not against losing the volume. For that, upload them.
 
-Snapshots hold everything the database does, including alert channel secrets (webhook URLs, API keys, SMTP passwords), password hashes and two-factor seeds. Keep their copies as private as the agent's data.
+## Upload to S3
+
+Set an S3-compatible bucket and each snapshot is uploaded to it right after it's taken: AWS S3, Cloudflare R2, Backblaze B2, DigitalOcean Spaces, MinIO and anything else that speaks the S3 API. Setting a bucket turns snapshots on (every `6h` unless `SNAPSHOT_EVERY` says otherwise).
+
+| Variable | Description |
+| --- | --- |
+| `S3_ENDPOINT` | The service's endpoint: `https://s3.eu-central-1.amazonaws.com`, `https://<account>.r2.cloudflarestorage.com`, `https://s3.eu-central-003.backblazeb2.com`, `https://fra1.digitaloceanspaces.com` |
+| `S3_REGION` | The bucket's region; `us-east-1` if unset. R2 takes `auto` |
+| `S3_BUCKET` | The bucket, which must exist |
+| `S3_PREFIX` | A folder in the bucket, like `agents/prod`; optional |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Keys that can put objects in the bucket. Nothing else is needed: the agent never lists, reads or deletes there |
+
+With Helm, set `snapshots.s3.endpoint`, `bucket` (and `region`, `prefix`), and put the keys in a Secret named by `snapshots.s3.existingSecret`:
+
+```sh
+kubectl -n monitoring create secret generic uptimy-agent-s3 \
+  --from-literal=S3_ACCESS_KEY_ID=... --from-literal=S3_SECRET_ACCESS_KEY=...
+```
+
+Objects are named like the local files, under the prefix (`agents/prod/uptimy-agent-20261210T150405.123Z.db`), and requests use path-style addresses (`endpoint/bucket/key`), which all of these services accept. The agent never deletes from the bucket, so a stolen key can't wipe your backups with it: set a lifecycle rule on the bucket to expire old snapshots (30 days is plenty).
+
+**Settings → Backups** shows the bucket, and whether each snapshot kept is uploaded. A failed upload keeps the snapshot and is retried an hour later (sooner if `SNAPSHOT_EVERY` is shorter), without taking a new one while the last is still recent. In Prometheus, alert when `uptimy_agent_snapshot_last_upload_timestamp_seconds` is older than twice `SNAPSHOT_EVERY`.
+
+## Keep them private
+
+Snapshots hold everything the database does, including alert channel secrets (webhook URLs, API keys, SMTP passwords), password hashes and two-factor seeds. Keep their copies as private as the agent's data: a private bucket with encryption at rest (the default on AWS, R2 and B2), and keys used for nothing else.

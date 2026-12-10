@@ -44,6 +44,18 @@ snapshots:
   enabled: false
   every: 6h
   keep: 4
+  # Upload each snapshot to an S3-compatible bucket (AWS, R2, B2, Spaces,
+  # MinIO), so they survive losing the volume. Turns snapshots on. The keys
+  # come from a Secret:
+  #   kubectl -n monitoring create secret generic uptimy-agent-s3 \
+  #     --from-literal=S3_ACCESS_KEY_ID=... --from-literal=S3_SECRET_ACCESS_KEY=...
+  # Use a private bucket with encryption: snapshots hold channel secrets.
+  s3:
+    endpoint: ""          # https://s3.eu-central-1.amazonaws.com, https://<account>.r2.cloudflarestorage.com
+    region: ""            # us-east-1 if empty; R2 takes auto
+    bucket: ""
+    prefix: ""            # a folder in the bucket, e.g. agents/prod
+    existingSecret: ""    # Secret with S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY
 
 # Proxies whose X-Forwarded-For/-Proto headers are believed (sign-in rate
 # limits per client, Secure cookies behind TLS-terminating Ingresses):
