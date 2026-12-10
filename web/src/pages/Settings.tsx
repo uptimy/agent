@@ -11,6 +11,7 @@ import { KumaImportCard } from "@/components/KumaImport";
 import { HostImportCard } from "@/components/HostImport";
 import { useCanEdit } from "@/components/AuthGate";
 import { MonitorsFileNotice } from "@/components/MonitorsFileNotice";
+import { BackupsCard } from "@/components/Backups";
 
 export function Settings() {
   const info = useQuery({ queryKey: ["info"], queryFn: api.info });
@@ -26,6 +27,7 @@ export function Settings() {
         <div className="flex flex-col gap-6">
           <WatchTheWatcherCard />
           {i.discovery && <DiscoveryCard />}
+          <BackupsCard />
           {canEdit && <KumaImportCard />}
           {canEdit && <HostImportCard host="railway" />}
           {canEdit && <HostImportCard host="render" />}

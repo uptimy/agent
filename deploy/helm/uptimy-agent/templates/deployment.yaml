@@ -47,6 +47,12 @@ spec:
               value: {{ .Values.retentionDays | quote }}
             - name: HISTORY_DAYS
               value: {{ .Values.historyDays | quote }}
+            {{- if .Values.snapshots.enabled }}
+            - name: SNAPSHOT_EVERY
+              value: {{ .Values.snapshots.every | quote }}
+            - name: SNAPSHOT_KEEP
+              value: {{ .Values.snapshots.keep | quote }}
+            {{- end }}
             - name: TRUSTED_PROXIES
               value: {{ .Values.trustedProxies | quote }}
             - name: KUBERNETES_DISCOVERY

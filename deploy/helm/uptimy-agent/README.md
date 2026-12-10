@@ -99,6 +99,8 @@ ingress:
 | `healthchecks` / `heartbeats` | `[]` | Monitors defined in values |
 | `retentionDays` | `30` | How long every check result and heartbeat run is kept |
 | `historyDays` | `400` | How long daily history (uptime and response times per day) is kept; at least 90 |
+| `snapshots.enabled` | `false` | Take snapshots of the database into `/data/snapshots` |
+| `snapshots.every` / `.keep` | `6h` / `4` | How often (at least `10m`), and how many to keep |
 | `trustedProxies` | `private` | Proxies whose `X-Forwarded-For`/`-Proto` headers are believed: `private`, addresses or CIDRs, or `none` |
 | `metrics.serviceMonitor.enabled` | `false` | Create a Prometheus Operator ServiceMonitor for `/metrics` |
 | `metrics.serviceMonitor.tokenSecret.name` / `.key` | `""` / `token` | Secret with an agent API token (read-only is enough); required when enabled |

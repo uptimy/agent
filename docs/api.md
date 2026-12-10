@@ -33,6 +33,7 @@ scrape_configs:
 | `uptimy_agent_heartbeat_runs_total` | Heartbeat runs by `outcome` (`success`, `failure`, `missed`) |
 | `uptimy_agent_heartbeat_next_due_timestamp_seconds`, `uptimy_agent_heartbeat_running` | When the next run is due, and whether one is running |
 | `uptimy_agent_discovery_monitors`, `uptimy_agent_discovery_problems`, `uptimy_agent_discovery_last_scan_timestamp_seconds` | Kubernetes discovery |
+| `uptimy_agent_snapshot_last_success_timestamp_seconds` | When the newest database snapshot kept was taken (0 if none); only while [snapshots](backups.md) are on. Alert when it's older than twice `SNAPSHOT_EVERY` |
 | `uptimy_agent_info`, `uptimy_agent_go_*` | Version, goroutines and memory |
 
 Monitors are labeled `id`, `name`, `kind`, `type` and `source`; targets aren't exported, since they can hold credentials. With the Prometheus Operator, the chart can create a ServiceMonitor (`metrics.serviceMonitor`).

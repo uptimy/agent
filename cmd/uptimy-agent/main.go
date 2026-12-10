@@ -17,6 +17,7 @@ import (
 	_ "time/tzdata" // heartbeat cron schedules need time zones, and minimal images lack the database
 
 	"github.com/uptimy/agent/internal/api"
+	"github.com/uptimy/agent/internal/backup"
 	"github.com/uptimy/agent/internal/checks"
 	"github.com/uptimy/agent/internal/cloudsync"
 	"github.com/uptimy/agent/internal/config"
@@ -125,6 +126,13 @@ func run(log *slog.Logger) error {
 
 	go history(ctx, st, cfg.RetentionDays, cfg.HistoryDays, log)
 
+	var snapshots *backup.Snapshotter
+	if cfg.SnapshotEvery > 0 {
+		snapshots = &backup.Snapshotter{DB: st, Dir: cfg.SnapshotDir(), Every: cfg.SnapshotEvery, Keep: cfg.SnapshotKeep, Log: log}
+		log.Info("database snapshots enabled", "every", cfg.SnapshotEvery, "keep", cfg.SnapshotKeep, "dir", cfg.SnapshotDir())
+		go snapshots.Run(ctx)
+	}
+
 	// Uptimy Cloud sync, for a "Connect to Uptimy Cloud" connection: its
 	// uploads are also the agent's check-in.
 	syncer := cloudsync.New(st, func() *connect.Client {
@@ -138,7 +146,7 @@ func run(log *slog.Logger) error {
 	srv := &api.Server{
 		Config: cfg, Version: version.Version, Store: st, Scheduler: sched,
 		Sender: sender, Alerts: alerts, Hub: hub, Log: log, KubeAvailable: kc != nil, Discovery: disc,
-		Sync: syncer, MonitorsFileProblem: monitorsFileProblem,
+		Sync: syncer, MonitorsFileProblem: monitorsFileProblem, Snapshots: snapshots,
 	}
 	go srv.RunUptimyMaintenance(ctx)
 	ui, err := web.Handler(cfg.UIDevServer)

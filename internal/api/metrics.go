@@ -34,6 +34,15 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	m.family("uptimy_agent_info", "gauge", "The agent's version.")
 	m.sample("uptimy_agent_info", labels{"version", s.Version}, 1)
 
+	if backups, err := s.Snapshots.Status(); err == nil && backups.Enabled {
+		m.family("uptimy_agent_snapshot_last_success_timestamp_seconds", "gauge", "When the newest database snapshot kept was taken, in Unix seconds; 0 if none is. Only while snapshots are on.")
+		var last float64
+		if len(backups.Snapshots) > 0 {
+			last = float64(backups.Snapshots[0].At.Unix())
+		}
+		m.sample("uptimy_agent_snapshot_last_success_timestamp_seconds", nil, last)
+	}
+
 	m.family("uptimy_agent_monitor_up", "gauge", "1 if the monitor is up (or degraded), 0 if down. Not set while pending or paused.")
 	for _, mon := range monitors {
 		switch s.Scheduler.Status(mon) {

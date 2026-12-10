@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/uptimy/agent/internal/backup"
 	"github.com/uptimy/agent/internal/cloudsync"
 	"github.com/uptimy/agent/internal/config"
 	"github.com/uptimy/agent/internal/delivery"
@@ -38,6 +39,8 @@ type Server struct {
 	KubeAvailable bool
 	// Discovery is nil unless Kubernetes discovery runs.
 	Discovery *discovery.Discoverer
+	// Snapshots takes database snapshots; nil when they're off.
+	Snapshots *backup.Snapshotter
 	// MonitorsFileProblem is what was wrong with the monitors file at
 	// startup, or nil.
 	MonitorsFileProblem *filesync.Problem
@@ -154,6 +157,8 @@ func (s *Server) Handler(ui http.Handler) http.Handler {
 	auth("DELETE /api/status-page/logo/{variant}", s.deleteStatusPageLogo)
 
 	admin := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.requireAdmin(h)) }
+	auth("GET /api/backups", s.getBackups)
+	admin("POST /api/backups/snapshot", s.takeSnapshot)
 	admin("GET /api/users", s.listUsers)
 	admin("POST /api/users", s.createUser)
 	admin("PUT /api/users/{id}", s.updateUser)

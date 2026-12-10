@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config is the runtime configuration. Everything comes from env vars so the
@@ -49,6 +50,11 @@ type Config struct {
 	UptimyHeartbeatsURL string
 	// UptimyIngestURL receives Cloud sync uploads.
 	UptimyIngestURL string
+
+	// SnapshotEvery is how often a snapshot of the database is taken into
+	// DataDir/snapshots, keeping the newest SnapshotKeep; 0 is off.
+	SnapshotEvery time.Duration
+	SnapshotKeep  int
 
 	// AgentName labels this agent in Uptimy (consent screen, heartbeat name).
 	// Defaults to the hostname, which in Kubernetes is a random pod name.
@@ -100,6 +106,20 @@ func Load() (Config, error) {
 	// Status pages, badges and monitor pages show up to 90 days.
 	if c.HistoryDays < 90 {
 		return c, fmt.Errorf("HISTORY_DAYS must be at least 90")
+	}
+	if v := os.Getenv("SNAPSHOT_EVERY"); v != "" {
+		if c.SnapshotEvery, err = time.ParseDuration(v); err != nil {
+			return c, fmt.Errorf("SNAPSHOT_EVERY: %w", err)
+		}
+		if c.SnapshotEvery < 10*time.Minute {
+			return c, fmt.Errorf("SNAPSHOT_EVERY must be at least 10m")
+		}
+	}
+	if c.SnapshotKeep, err = envInt("SNAPSHOT_KEEP", 4); err != nil {
+		return c, err
+	}
+	if c.SnapshotKeep < 1 {
+		return c, fmt.Errorf("SNAPSHOT_KEEP must be at least 1")
 	}
 	if c.TrustedProxies, err = ParseTrustedProxies(env("TRUSTED_PROXIES", "private")); err != nil {
 		return c, fmt.Errorf("TRUSTED_PROXIES: %w", err)
@@ -154,6 +174,9 @@ func ParseTrustedProxies(v string) ([]netip.Prefix, error) {
 
 // DatabasePath is where the SQLite database lives.
 func (c Config) DatabasePath() string { return filepath.Join(c.DataDir, "uptimy-agent.db") }
+
+// SnapshotDir is where database snapshots are kept.
+func (c Config) SnapshotDir() string { return filepath.Join(c.DataDir, "snapshots") }
 
 func env(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {

@@ -409,6 +409,24 @@ export interface HostImportResult {
   skipped: ImportSkipped[];
 }
 
+/** One database snapshot (Settings → Backups). */
+export interface Snapshot {
+  file: string;
+  size: number;
+  at: string;
+}
+
+export interface Backups {
+  enabled: boolean;
+  every_seconds?: number;
+  keep?: number;
+  /** Newest first. */
+  snapshots: Snapshot[];
+  /** Why the last attempt failed; gone once one succeeds. */
+  error?: string;
+  error_at?: string;
+}
+
 export interface Info {
   version: string;
   kubernetes: boolean;
@@ -699,6 +717,8 @@ export const api = {
     request<User>("PUT", `/api/users/${id}`, patch),
   deleteUser: (id: number) => request<void>("DELETE", `/api/users/${id}`),
   info: () => request<Info>("GET", "/api/info"),
+  backups: () => request<Backups>("GET", "/api/backups"),
+  takeSnapshot: () => request<Snapshot>("POST", "/api/backups/snapshot"),
 
   checkTypes: () => request<CheckTypeInfo[]>("GET", "/api/check-types"),
 

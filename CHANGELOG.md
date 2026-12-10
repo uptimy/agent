@@ -4,6 +4,9 @@ Notable changes to Uptimy Agent. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- **Database snapshots.** Set `SNAPSHOT_EVERY` (Helm `snapshots.enabled`, every 6h) and the agent writes a consistent copy of its database to `DATA_DIR/snapshots` while it runs, keeping the newest `SNAPSHOT_KEEP` (4). **Settings → Backups** lists them, shows why the last attempt failed, and takes one on demand; `/metrics` has `uptimy_agent_snapshot_last_success_timestamp_seconds`. See [Backups](docs/backups.md).
+
 ## [0.4.0] - 2026-12-10
 
 ### Added
