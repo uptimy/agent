@@ -63,6 +63,21 @@ snapshots:
 restore:
   fromLatest: false
 
+# Continuous replication with Litestream (litestream.io): a sidecar streams
+# every change to the database to snapshots.s3's bucket, under
+# <prefix>/litestream, so losing the volume loses seconds instead of up to
+# a snapshot interval. An init container restores from it when the volume
+# has no database. Needs snapshots.s3; use it instead of restore.fromLatest.
+litestream:
+  enabled: false
+  image: litestream/litestream:0.5.18
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
 # Proxies whose X-Forwarded-For/-Proto headers are believed (sign-in rate
 # limits per client, Secure cookies behind TLS-terminating Ingresses):
 # "private" (loopback and private networks, where Ingress controllers

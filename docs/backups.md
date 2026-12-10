@@ -22,7 +22,7 @@ Set an S3-compatible bucket and each snapshot is uploaded to it right after it's
 | `S3_REGION` | The bucket's region; `us-east-1` if unset. R2 takes `auto` |
 | `S3_BUCKET` | The bucket, which must exist |
 | `S3_PREFIX` | A folder in the bucket, like `agents/prod`; optional |
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Keys that can put objects in the bucket. [Restoring](#restore) from it also needs list and read; nothing ever deletes there |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Keys that can put objects in the bucket. [Restoring](#restore) from it also needs list and read. The agent never deletes there; [Litestream](#continuous-replication-with-litestream) does, for its own old files |
 
 With Helm, set `snapshots.s3.endpoint`, `bucket` (and `region`, `prefix`), and put the keys in a Secret named by `snapshots.s3.existingSecret`:
 
@@ -31,7 +31,7 @@ kubectl -n monitoring create secret generic uptimy-agent-s3 \
   --from-literal=S3_ACCESS_KEY_ID=... --from-literal=S3_SECRET_ACCESS_KEY=...
 ```
 
-Objects are named like the local files, under the prefix (`agents/prod/uptimy-agent-20261210T150405.123Z.db`), and requests use path-style addresses (`endpoint/bucket/key`), which all of these services accept. The agent never deletes from the bucket: set a lifecycle rule on the bucket to expire old snapshots (30 days is plenty). Keys that can only put objects still can overwrite one, so to protect snapshots from a stolen key, turn on versioning or object lock (immutable retention) for the bucket.
+Objects are named like the local files, under the prefix (`agents/prod/uptimy-agent-20261210T150405.123Z.db`), and requests use path-style addresses (`endpoint/bucket/key`), which all of these services accept. The agent never deletes from the bucket: set a lifecycle rule on the bucket to expire old snapshots (30 days is plenty), filtered to the snapshots' names (`agents/prod/uptimy-agent-`) so it leaves [Litestream](#continuous-replication-with-litestream)'s files alone. Keys that can only put objects still can overwrite one, so to protect snapshots from a stolen key, turn on versioning or object lock (immutable retention) for the bucket.
 
 **Settings → Backups** shows the bucket, and whether each snapshot kept is uploaded. A failed upload keeps the snapshot and is retried an hour later, without taking a new one while that snapshot is still recent. When `SNAPSHOT_EVERY` is an hour or less, the next attempt takes and uploads a new snapshot instead, and the one that failed stays local only. In Prometheus, alert when `uptimy_agent_snapshot_last_upload_timestamp_seconds` is older than twice `SNAPSHOT_EVERY`.
 
@@ -60,6 +60,32 @@ docker start uptimy-agent
 Set `restore.fromLatest: true` with `snapshots.s3`, and an init container restores the newest snapshot from the bucket whenever the pod starts on a volume with no database: after losing the volume, or when moving the agent to another cluster. It does nothing when there already is a database, or when the bucket has no snapshot yet, so it's safe to leave on. Its keys need to list and read the bucket.
 
 To roll back to a particular snapshot instead, scale the agent to zero and run the restore in a pod that mounts its volume, or delete the volume's database so the init container restores the newest one.
+
+## Continuous replication with Litestream
+
+Snapshots lose whatever changed since the last one. To lose only seconds, run [Litestream](https://litestream.io) next to the agent: it streams every change to the database to the bucket, and restores it from there.
+
+With Helm, set `litestream.enabled: true` alongside `snapshots.s3`. The chart adds a Litestream sidecar that replicates to the same bucket under `<prefix>/litestream`, with the same keys, and an init container that restores the database from that replica whenever the pod starts on a volume without one. Use it instead of `restore.fromLatest`; the chart refuses both. Snapshots carry on as before, as restore points you can pick.
+
+Elsewhere, point Litestream at the agent's database (`DATA_DIR/uptimy-agent.db`):
+
+```yaml
+dbs:
+  - path: /data/uptimy-agent.db
+    replica:
+      type: s3
+      endpoint: https://s3.eu-central-1.amazonaws.com
+      region: eu-central-1
+      bucket: my-backups
+      path: agents/prod/litestream
+      access-key-id: ${S3_ACCESS_KEY_ID}
+      secret-access-key: ${S3_SECRET_ACCESS_KEY}
+      force-path-style: true
+```
+
+The agent already uses the SQLite settings Litestream asks for (WAL, a 5 second busy timeout, `synchronous=NORMAL`), and leaves checkpointing to SQLite's default, which Litestream works with. CI runs a drill with Litestream 0.5.18: about 20 MB written through many checkpoints and a snapshot while it replicates, then the replica restored and compared row for row.
+
+`uptimy-agent restore` removes Litestream's local state (`.uptimy-agent.db-litestream`) along with the database it replaces, so Litestream replicates the restored database afresh.
 
 ## Keep them private
 

@@ -14,6 +14,9 @@ spec:
       labels: {{- include "uptimy-agent.selectorLabels" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if .Values.litestream.enabled }}
+        checksum/litestream: {{ include (print $.Template.BasePath "/litestream-configmap.yaml") . | sha256sum }}
+        {{- end }}
         {{- with .Values.podAnnotations }}{{ toYaml . | nindent 8 }}{{- end }}
     spec:
       serviceAccountName: {{ include "uptimy-agent.serviceAccountName" . }}
@@ -29,9 +32,12 @@ spec:
         sysctls:
           - name: net.ipv4.ping_group_range
             value: "0 2147483647"
-      {{- if .Values.restore.fromLatest }}
-      {{- if not .Values.snapshots.s3.bucket }}{{ fail "restore.fromLatest needs snapshots.s3.bucket" }}{{ end }}
+      {{- if and .Values.restore.fromLatest .Values.litestream.enabled }}{{ fail "restore.fromLatest and litestream.enabled both restore an empty volume; use one (Litestream's is more recent)" }}{{ end }}
+      {{- if or .Values.restore.fromLatest .Values.litestream.enabled }}
+      {{- if not .Values.snapshots.s3.bucket }}{{ fail "restore.fromLatest and litestream.enabled need snapshots.s3.bucket" }}{{ end }}
       initContainers:
+      {{- end }}
+      {{- if .Values.restore.fromLatest }}
         # Restores the newest snapshot from the bucket when the volume has
         # no database yet; does nothing otherwise.
         - name: restore
@@ -50,6 +56,14 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+      {{- end }}
+      {{- if .Values.litestream.enabled }}
+        # Restores the database from Litestream's replica when the volume
+        # has none yet; does nothing otherwise.
+        - name: litestream-restore
+          image: {{ .Values.litestream.image | quote }}
+          args: ["restore", "-if-db-not-exists", "-if-replica-exists", "/data/uptimy-agent.db"]
+          {{- include "uptimy-agent.litestreamContainer" . | nindent 10 }}
       {{- end }}
       containers:
         - name: agent
@@ -112,6 +126,14 @@ spec:
               mountPath: /config
               readOnly: true
             {{- end }}
+        {{- if .Values.litestream.enabled }}
+        # Streams every change to the database to the bucket.
+        - name: litestream
+          image: {{ .Values.litestream.image | quote }}
+          args: ["replicate"]
+          {{- include "uptimy-agent.litestreamContainer" . | nindent 10 }}
+          resources: {{- toYaml .Values.litestream.resources | nindent 12 }}
+        {{- end }}
       volumes:
         - name: data
           {{- if .Values.persistence.enabled }}
@@ -124,6 +146,11 @@ spec:
         - name: config
           configMap:
             name: {{ include "uptimy-agent.fullname" . }}
+        {{- end }}
+        {{- if .Values.litestream.enabled }}
+        - name: litestream
+          configMap:
+            name: {{ include "uptimy-agent.fullname" . }}-litestream
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}

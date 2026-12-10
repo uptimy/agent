@@ -17,8 +17,9 @@ import (
 // is fetched next to the database and checked before anything changes. The
 // database it replaces is kept, with its -wal and -shm files, as
 // <dbPath>.before-restore-<time>; that name is returned ("" when there was
-// no database). Everyone is signed out of the restored database. The agent
-// must not be running.
+// no database). Everyone is signed out of the restored database, and
+// Litestream's state for the old database is removed, so it replicates the
+// restored one afresh. The agent must not be running.
 func Restore(ctx context.Context, dbPath, src string, s3 *S3, now time.Time) (string, error) {
 	// A new name next to the database: never the snapshot itself, and on the
 	// same filesystem for the rename into place.
@@ -79,6 +80,10 @@ func Restore(ctx context.Context, dbPath, src string, s3 *S3, now time.Time) (st
 			}
 			moved = append(moved, ext)
 		}
+	}
+	// What `litestream reset` does: its position belongs to the old database.
+	if err := os.RemoveAll(filepath.Join(filepath.Dir(dbPath), "."+filepath.Base(dbPath)+"-litestream")); err != nil {
+		return aside, err
 	}
 	if err := os.Rename(tmp, dbPath); err != nil {
 		return aside, err

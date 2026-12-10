@@ -1,0 +1,22 @@
+{{- if .Values.litestream.enabled }}
+{{- with .Values.snapshots.s3 }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "uptimy-agent.fullname" $ }}-litestream
+  labels: {{- include "uptimy-agent.labels" $ | nindent 4 }}
+data:
+  litestream.yml: |
+    dbs:
+      - path: /data/uptimy-agent.db
+        replica:
+          type: s3
+          endpoint: {{ .endpoint | quote }}
+          region: {{ .region | default "us-east-1" | quote }}
+          bucket: {{ .bucket | quote }}
+          path: {{ printf "%s%s" (ternary (printf "%s/" (trimSuffix "/" .prefix)) "" (ne .prefix "")) "litestream" | quote }}
+          access-key-id: ${S3_ACCESS_KEY_ID}
+          secret-access-key: ${S3_SECRET_ACCESS_KEY}
+          force-path-style: true
+{{- end }}
+{{- end }}
