@@ -2,12 +2,14 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/uptimy/agent/internal/events"
 	"github.com/uptimy/agent/internal/maintenance"
 	"github.com/uptimy/agent/internal/monitor"
+	"github.com/uptimy/agent/internal/store"
 )
 
 // During maintenance a monitor's down and degraded alerts are held back. If
@@ -104,8 +106,11 @@ func (s *Scheduler) releaseHeldAlerts() {
 		drop := ""
 		m, err := s.store.GetMonitor(ctx, h.MonitorID)
 		switch {
-		case err != nil:
+		case errors.Is(err, store.ErrNotFound):
 			drop = "the monitor is gone"
+		case err != nil:
+			s.log.Error("releasing a held alert", "err", err) // tried again on the next check
+			continue
 		case released[m.ID]:
 			drop = "a later alert went out instead"
 		case m.Paused || s.lastStatus(m.ID) != h.Status:
