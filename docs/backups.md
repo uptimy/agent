@@ -85,12 +85,12 @@ with the keys in `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY`.
 
 The agent already uses the SQLite settings Litestream asks for (WAL, a 5 second busy timeout, `synchronous=NORMAL`), and leaves checkpointing to SQLite's default, which Litestream works with. CI runs a drill with Litestream 0.5.18: about 20 MB written through many checkpoints and a snapshot while it replicates, then the replica restored and compared row for row.
 
-With Litestream on, restore from its replica. On an empty volume the chart's init container does it. Otherwise stop the agent and Litestream, restore the replica to a separate file, and install that with `uptimy-agent restore`, which keeps the current database (with its `-wal` and `-shm` files) aside and removes Litestream's local state (`.uptimy-agent.db-litestream`). On a host with both binaries, in the agent's `DATA_DIR`:
+With Litestream on, restore from its replica. On an empty volume the chart's init container does it. Otherwise stop the agent and Litestream, restore the replica to a separate file, and install that with `uptimy-agent restore`, which keeps the current database (with its `-wal` and `-shm` files) aside and removes Litestream's local state (`.uptimy-agent.db-litestream`). On a host with both binaries, with `DATA_DIR` set as the agent has it:
 
 ```sh
-litestream restore -o from-replica.db uptimy-agent.db &&
-  uptimy-agent restore from-replica.db &&
-  rm from-replica.db
+litestream restore -o "$DATA_DIR/from-replica.db" "$DATA_DIR/uptimy-agent.db" &&
+  uptimy-agent restore "$DATA_DIR/from-replica.db" &&
+  rm "$DATA_DIR/from-replica.db"
 ```
 
 then start the agent and Litestream again. If `uptimy-agent restore` fails, delete `from-replica.db` before you retry: Litestream won't write over it.
