@@ -90,7 +90,7 @@ Or with [Docker Compose](docker-compose.yml).
 - **Heartbeats** for cron jobs, backups and workers: missed runs, failures and how long each run took
 - **Alerts** by email, Slack, Teams, Discord, Telegram, ntfy, PagerDuty, webhooks and [30+ more](docs/alerts.md#more-services-shoutrrr), retried for up to an hour if a channel is down
 - **Status page** on your own domain, with incidents, maintenance windows and badges
-- **Monitors as code** in YAML, or from Kubernetes labels, alongside the ones you click together
+- **Monitors as code** in YAML (with alert channels, maintenance windows and the status page), or from Kubernetes labels, alongside the ones you click together
 - **Light:** a 9 MB image that idles at 8 MiB of memory ([benchmark](bench/uptime-kuma/README.md))
 
 ## Kubernetes: label it and it's monitored

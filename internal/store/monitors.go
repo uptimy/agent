@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/uptimy/agent/internal/monitor"
@@ -75,7 +76,25 @@ func (s *Store) ListMonitors(ctx context.Context) ([]monitor.Monitor, error) {
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, s.place(ctx, out...)
+}
+
+// place sets where monitors are on the status page when the monitors file
+// sets it: by name, so monitors created, discovered or renamed later are
+// placed too.
+func (s *Store) place(ctx context.Context, ms ...monitor.Monitor) error {
+	p, err := s.StatusPage(ctx)
+	if err != nil || !p.FromFile {
+		return err
+	}
+	for i := range ms {
+		p.Place(&ms[i])
+	}
+	return nil
 }
 
 // GetMonitor returns one monitor.
@@ -84,7 +103,12 @@ func (s *Store) GetMonitor(ctx context.Context, id int64) (monitor.Monitor, erro
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, ErrNotFound
 	}
-	return m, err
+	if err != nil {
+		return m, err
+	}
+	ms := []monitor.Monitor{m}
+	err = s.place(ctx, ms...)
+	return ms[0], err
 }
 
 // CreateMonitor inserts m and returns it with its ID and timestamps set.
@@ -109,7 +133,15 @@ func (s *Store) CreateMonitor(ctx context.Context, m monitor.Monitor) (monitor.M
 // UpdateMonitor saves m's name, state and settings. Its kind can't change,
 // and its status page presentation is left alone (see SaveStatusPageLayout).
 func (s *Store) UpdateMonitor(ctx context.Context, m monitor.Monitor) (monitor.Monitor, error) {
+	var oldName string
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		// In the transaction, so a concurrent rename is seen.
+		if err := tx.QueryRowContext(ctx, "SELECT name FROM monitors WHERE id = ?", m.ID).Scan(&oldName); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE monitors SET name = ?, paused = ?, source = ?, source_ref = ?, public = ?, updated_at = ?
 			WHERE id = ? AND kind = ?`,
 			m.Name, m.Paused, m.Source, m.SourceRef, m.Public, time.Now().UTC().UnixMilli(), m.ID, m.Kind)
@@ -124,7 +156,31 @@ func (s *Store) UpdateMonitor(ctx context.Context, m monitor.Monitor) (monitor.M
 	if err != nil {
 		return m, err
 	}
+	if oldName != m.Name {
+		// The rename is saved: finish this even if the request goes away.
+		if err := s.renamed(context.WithoutCancel(ctx), m.ID, oldName, m.Name); err != nil {
+			return m, err
+		}
+	}
 	return s.GetMonitor(ctx, m.ID)
+}
+
+// renamed rolls up again the past days of the public windows from the
+// monitors file that covered the monitor by its old name, or cover it by
+// its new one: those days now count (or no longer count) towards its uptime.
+func (s *Store) renamed(ctx context.Context, id int64, oldName, newName string) error {
+	ws, err := s.ListFileMaintenance(ctx)
+	if err != nil {
+		return err
+	}
+	for _, w := range ws {
+		if w.Public && (slices.Contains(w.MonitorNames, oldName) || slices.Contains(w.MonitorNames, newName)) {
+			if err := s.changed(ctx, id, w.StartsAt, w.EndsAt); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // saveSettings writes the settings for m's kind.

@@ -70,6 +70,7 @@ func (s *Server) saveStatusPageConfig(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	in.FromFile = false // only the monitors file sets it
 	if err := in.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

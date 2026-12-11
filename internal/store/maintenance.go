@@ -3,16 +3,22 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 
 	"github.com/uptimy/agent/internal/maintenance"
 )
 
-const maintenanceColumns = "id, title, description, starts_at, ends_at, all_monitors, public, created_at"
+const maintenanceColumns = "id, title, description, starts_at, ends_at, all_monitors, public, created_at, source"
 
 // ListMaintenance returns the windows that end after since, soonest first.
 func (s *Store) ListMaintenance(ctx context.Context, since time.Time) (maintenance.Schedule, error) {
 	return s.queryMaintenance(ctx, "WHERE ends_at > ?", since.UnixMilli())
+}
+
+// ListFileMaintenance returns the monitors file's windows, ended or not.
+func (s *Store) ListFileMaintenance(ctx context.Context) (maintenance.Schedule, error) {
+	return s.queryMaintenance(ctx, "WHERE source = ?", maintenance.SourceFile)
 }
 
 // GetMaintenance returns one window.
@@ -40,11 +46,11 @@ func (s *Store) queryMaintenance(ctx context.Context, where string, args ...any)
 			w                         maintenance.Window
 			starts, ends, createdAtMs int64
 		)
-		if err := rows.Scan(&w.ID, &w.Title, &w.Description, &starts, &ends, &w.AllMonitors, &w.Public, &createdAtMs); err != nil {
+		if err := rows.Scan(&w.ID, &w.Title, &w.Description, &starts, &ends, &w.AllMonitors, &w.Public, &createdAtMs, &w.Source); err != nil {
 			return nil, err
 		}
 		w.StartsAt, w.EndsAt, w.CreatedAt = fromMillis(starts), fromMillis(ends), fromMillis(createdAtMs)
-		w.MonitorIDs = []int64{}
+		w.MonitorIDs, w.MonitorNames = []int64{}, []string{}
 		byID[w.ID] = len(out)
 		out = append(out, w)
 	}
@@ -68,16 +74,47 @@ func (s *Store) queryMaintenance(ctx context.Context, where string, args ...any)
 			out[i].MonitorIDs = append(out[i].MonitorIDs, mid)
 		}
 	}
-	return out, links.Err()
+	if err := links.Err(); err != nil {
+		return nil, err
+	}
+	// File windows name their monitors; they cover the ones with those
+	// names now.
+	names, err := s.db.QueryContext(ctx, `SELECT n.maintenance_id, n.name, m.id FROM maintenance_monitor_names n
+		LEFT JOIN monitors m ON m.name = n.name ORDER BY n.name, m.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer names.Close()
+	for names.Next() {
+		var (
+			wid  int64
+			name string
+			mid  sql.NullInt64
+		)
+		if err := names.Scan(&wid, &name, &mid); err != nil {
+			return nil, err
+		}
+		i, ok := byID[wid]
+		if !ok {
+			continue
+		}
+		if !slices.Contains(out[i].MonitorNames, name) {
+			out[i].MonitorNames = append(out[i].MonitorNames, name)
+		}
+		if mid.Valid {
+			out[i].MonitorIDs = append(out[i].MonitorIDs, mid.Int64)
+		}
+	}
+	return out, names.Err()
 }
 
 // CreateMaintenance stores a new window.
 func (s *Store) CreateMaintenance(ctx context.Context, w maintenance.Window) (maintenance.Window, error) {
 	w.CreatedAt = time.Now().UTC().Truncate(time.Millisecond)
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT INTO maintenance (title, description, starts_at, ends_at, all_monitors, public, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			w.Title, w.Description, w.StartsAt.UnixMilli(), w.EndsAt.UnixMilli(), w.AllMonitors, w.Public, w.CreatedAt.UnixMilli())
+		res, err := tx.ExecContext(ctx, `INSERT INTO maintenance (title, description, starts_at, ends_at, all_monitors, public, created_at, source)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			w.Title, w.Description, w.StartsAt.UnixMilli(), w.EndsAt.UnixMilli(), w.AllMonitors, w.Public, w.CreatedAt.UnixMilli(), w.Source)
 		if err != nil {
 			return err
 		}
@@ -134,6 +171,17 @@ func (s *Store) UpdateMaintenance(ctx context.Context, w maintenance.Window) (ma
 func setMaintenanceMonitors(ctx context.Context, tx *sql.Tx, w maintenance.Window) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM maintenance_monitors WHERE maintenance_id = ?", w.ID); err != nil {
 		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM maintenance_monitor_names WHERE maintenance_id = ?", w.ID); err != nil {
+		return err
+	}
+	for _, name := range w.MonitorNames {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO maintenance_monitor_names (maintenance_id, name) VALUES (?, ?)", w.ID, name); err != nil {
+			return err
+		}
+	}
+	if len(w.MonitorNames) > 0 {
+		return nil // the IDs come from the names when read
 	}
 	if w.AllMonitors {
 		return nil

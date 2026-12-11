@@ -5,6 +5,7 @@ import {
   Award,
   ExternalLink,
   Eye,
+  FileCode2,
   FileText,
   Globe,
   Megaphone,
@@ -25,7 +26,7 @@ import { ErrorNote, PageHeader } from "@/components/Layout";
 import { useCanEdit } from "@/components/AuthGate";
 import { LogoField } from "@/components/status-page/LogoField";
 import { AnnouncementEditor } from "@/components/status-page/AnnouncementEditor";
-import { DEFAULT_ACCENT, SectionsEditor } from "@/components/status-page/SectionsEditor";
+import { DEFAULT_ACCENT, FileSections, SectionsEditor } from "@/components/status-page/SectionsEditor";
 
 type Draft = StatusPageConfig;
 
@@ -80,6 +81,7 @@ export function StatusPageEditor() {
   const domain = config.data?.domain;
   const publicURL = domain ? `https://${domain}` : "/status";
   const domainClash = !!draft && isDashboardHost(draft.domain);
+  const fromFile = !!draft?.from_file;
 
   const [params, setParams] = useSearchParams();
   const tab = (TABS.find((t) => t.id === params.get("tab"))?.id ?? "editor") as TabID;
@@ -121,10 +123,20 @@ export function StatusPageEditor() {
             ))}
           </nav>
 
-          {!canEdit && (
+          {!canEdit ? (
             <p className="rounded-md border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
               You have read-only access. Ask an admin to change the status page.
             </p>
+          ) : (
+            fromFile && (
+              <p className="flex items-start gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+                <FileCode2 className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  The monitors file sets this page, so its settings, sections and domain are changed there. Logos and
+                  the announcement can still be changed here.
+                </span>
+              </p>
+            )
           )}
 
           {(tab === "editor" || tab === "domain") && (
@@ -134,7 +146,7 @@ export function StatusPageEditor() {
                 save.mutate();
               }}
             >
-              <fieldset disabled={!canEdit} className="flex flex-col gap-6">
+              <fieldset disabled={!canEdit} className="flex min-w-0 flex-col gap-6">
                 {tab === "editor" ? (
                   <>
                     <Card section>
@@ -173,49 +185,51 @@ export function StatusPageEditor() {
                             )}
                           </p>
                         </div>
-                        <SettingRow
-                          title="Published"
-                          description={
-                            draft.enabled
-                              ? "Anyone with the link can see the page."
-                              : "Visitors get a “not found” page."
-                          }
-                        >
-                          <Switch
-                            id="sp-enabled"
-                            checked={draft.enabled}
-                            onChange={(v) => set("enabled", v)}
-                            label={<span className="sr-only">Published</span>}
-                          />
-                        </SettingRow>
-                        <SettingRow
-                          title="Recent events"
-                          description="List outages and recoveries at the bottom of the page."
-                        >
-                          <Switch
-                            id="sp-events"
-                            checked={draft.show_events}
-                            onChange={(v) => set("show_events", v)}
-                            label={<span className="sr-only">Recent events</span>}
-                          />
-                        </SettingRow>
-                        <SettingRow
-                          title="Days of history"
-                          description="Daily bars per monitor, and the period of its uptime. Phones show 30, tablets up to 60."
-                        >
-                          <Select
-                            aria-label="Days of history"
-                            className="w-28"
-                            value={draft.history_days}
-                            onChange={(e) => set("history_days", Number(e.target.value) as 30 | 60 | 90)}
+                        <fieldset disabled={fromFile} className="contents">
+                          <SettingRow
+                            title="Published"
+                            description={
+                              draft.enabled
+                                ? "Anyone with the link can see the page."
+                                : "Visitors get a “not found” page."
+                            }
                           >
-                            {[30, 60, 90].map((n) => (
-                              <option key={n} value={n}>
-                                {n} days
-                              </option>
-                            ))}
-                          </Select>
-                        </SettingRow>
+                            <Switch
+                              id="sp-enabled"
+                              checked={draft.enabled}
+                              onChange={(v) => set("enabled", v)}
+                              label={<span className="sr-only">Published</span>}
+                            />
+                          </SettingRow>
+                          <SettingRow
+                            title="Recent events"
+                            description="List outages and recoveries at the bottom of the page."
+                          >
+                            <Switch
+                              id="sp-events"
+                              checked={draft.show_events}
+                              onChange={(v) => set("show_events", v)}
+                              label={<span className="sr-only">Recent events</span>}
+                            />
+                          </SettingRow>
+                          <SettingRow
+                            title="Days of history"
+                            description="Daily bars per monitor, and the period of its uptime. Phones show 30, tablets up to 60."
+                          >
+                            <Select
+                              aria-label="Days of history"
+                              className="w-28"
+                              value={draft.history_days}
+                              onChange={(e) => set("history_days", Number(e.target.value) as 30 | 60 | 90)}
+                            >
+                              {[30, 60, 90].map((n) => (
+                                <option key={n} value={n}>
+                                  {n} days
+                                </option>
+                              ))}
+                            </Select>
+                          </SettingRow>
+                        </fieldset>
                       </CardContent>
                     </Card>
 
@@ -227,7 +241,7 @@ export function StatusPageEditor() {
                         <CardDescription>The page&apos;s name, website link, logos and accent color.</CardDescription>
                       </CardHeader>
                       <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
-                        <div className="flex flex-col gap-5">
+                        <fieldset disabled={fromFile} className="flex min-w-0 flex-col gap-5">
                           <Field
                             label="Page name"
                             htmlFor="sp-title"
@@ -268,7 +282,7 @@ export function StatusPageEditor() {
                               onChange={(e) => set("description", e.target.value)}
                             />
                           </Field>
-                        </div>
+                        </fieldset>
                         <div className="flex flex-col gap-5">
                           <div className="grid gap-4 sm:grid-cols-2">
                             <LogoField
@@ -288,41 +302,44 @@ export function StatusPageEditor() {
                               disabled={!canEdit}
                             />
                           </div>
-                          <Field label="Accent color" htmlFor="sp-accent" hint="Used for section headings.">
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="color"
-                                aria-label="Pick accent color"
-                                value={draft.accent_color || DEFAULT_ACCENT}
-                                onChange={(e) => set("accent_color", e.target.value)}
-                                className="h-9 w-12 shrink-0 cursor-pointer rounded-md border bg-card p-1"
-                              />
-                              <Input
-                                id="sp-accent"
-                                className="w-32 font-mono"
-                                placeholder={DEFAULT_ACCENT}
-                                maxLength={7}
-                                value={draft.accent_color}
-                                onChange={(e) => set("accent_color", e.target.value)}
-                              />
-                              {draft.accent_color && (
-                                <Button variant="ghost" size="sm" onClick={() => set("accent_color", "")}>
-                                  <RotateCcw /> Default
-                                </Button>
-                              )}
-                            </div>
-                          </Field>
+                          <fieldset disabled={fromFile} className={cn(fromFile && "[&_button]:hidden")}>
+                            <Field label="Accent color" htmlFor="sp-accent" hint="Used for section headings.">
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="color"
+                                  aria-label="Pick accent color"
+                                  value={draft.accent_color || DEFAULT_ACCENT}
+                                  onChange={(e) => set("accent_color", e.target.value)}
+                                  className="h-9 w-12 shrink-0 cursor-pointer rounded-md border bg-card p-1"
+                                />
+                                <Input
+                                  id="sp-accent"
+                                  className="w-32 font-mono"
+                                  placeholder={DEFAULT_ACCENT}
+                                  maxLength={7}
+                                  value={draft.accent_color}
+                                  onChange={(e) => set("accent_color", e.target.value)}
+                                />
+                                {draft.accent_color && (
+                                  <Button variant="ghost" size="sm" onClick={() => set("accent_color", "")}>
+                                    <RotateCcw /> Default
+                                  </Button>
+                                )}
+                              </div>
+                            </Field>
+                          </fieldset>
                         </div>
                       </CardContent>
                     </Card>
-
-                    <SectionsEditor draft={draft} onChange={edit} />
+                    {fromFile ? <FileSections draft={draft} /> : <SectionsEditor draft={draft} onChange={edit} />}
                   </>
                 ) : (
-                  <DomainCard value={draft.domain} onChange={(v) => set("domain", v)} />
+                  <fieldset disabled={fromFile} className="contents">
+                    <DomainCard value={draft.domain} onChange={(v) => set("domain", v)} />
+                  </fieldset>
                 )}
 
-                {canEdit && (
+                {canEdit && !fromFile && (
                   <div className="sticky bottom-4 z-10 flex items-center justify-end gap-3 rounded-lg border bg-card/95 px-4 py-3 shadow-sm backdrop-blur">
                     <ErrorNote error={save.error} />
                     <span className="mr-auto text-sm text-muted-foreground">

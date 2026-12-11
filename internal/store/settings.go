@@ -84,9 +84,51 @@ type StatusPageEntry struct {
 	Section string `json:"section"`
 }
 
+// ErrStatusPageFromFile means the monitors file sets the status page, so it
+// can't be changed here.
+var ErrStatusPageFromFile = errors.New("the status page is set in the monitors file; change it there")
+
 // SaveStatusPage stores the settings and the monitors' visibility, labels and
 // order (the slice order) together. Monitors not listed keep theirs.
 func (s *Store) SaveStatusPage(ctx context.Context, p statuspage.Settings, layout []StatusPageEntry) error {
+	cur, err := s.StatusPage(ctx)
+	if err != nil {
+		return err
+	}
+	if cur.FromFile {
+		return ErrStatusPageFromFile
+	}
+	p.FromFile = false
+	return s.saveStatusPage(ctx, p, layout)
+}
+
+// SetFileStatusPage makes the status page the monitors file's p, or with
+// nil, hands it back to the editor, as the file last left it.
+func (s *Store) SetFileStatusPage(ctx context.Context, p *statuspage.Settings) error {
+	if p != nil {
+		p.FromFile = true
+		return setJSON(ctx, s.db, keyStatusPage, p)
+	}
+	cur, err := s.StatusPage(ctx)
+	if err != nil || !cur.FromFile {
+		return err
+	}
+	monitors, err := s.ListMonitors(ctx) // placed as the file had them
+	if err != nil {
+		return err
+	}
+	layout := make([]StatusPageEntry, 0, len(monitors))
+	for _, m := range statuspage.Ordered(monitors) {
+		layout = append(layout, StatusPageEntry{ID: m.ID, Public: m.Public, Label: m.StatusLabel, Section: m.StatusSection})
+	}
+	cur.FromFile = false
+	for i := range cur.Sections {
+		cur.Sections[i].Monitors = nil
+	}
+	return s.saveStatusPage(ctx, cur, layout)
+}
+
+func (s *Store) saveStatusPage(ctx context.Context, p statuspage.Settings, layout []StatusPageEntry) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := setJSON(ctx, tx, keyStatusPage, p); err != nil {
 			return err

@@ -27,7 +27,21 @@ type Window struct {
 	// Public announces the window on the status page.
 	Public    bool      `json:"public"`
 	CreatedAt time.Time `json:"created_at"`
+
+	// Source is where the window is defined: SourceUI, or SourceFile for
+	// one from the monitors file, which the UI can't change.
+	Source string `json:"source"`
+	// MonitorNames limits a file window to the monitors with these names.
+	// They're matched when the windows are read, so MonitorIDs has the
+	// monitors they name now, from any source.
+	MonitorNames []string `json:"monitor_names"`
 }
+
+// Where a window is defined.
+const (
+	SourceUI   = "ui"
+	SourceFile = "file"
+)
 
 // State is where a window is relative to now.
 type State string
@@ -44,6 +58,23 @@ func (w *Window) Normalize() error {
 	w.Description = strings.TrimSpace(w.Description)
 	w.StartsAt = w.StartsAt.UTC().Truncate(time.Millisecond)
 	w.EndsAt = w.EndsAt.UTC().Truncate(time.Millisecond)
+	if w.Source == "" {
+		w.Source = SourceUI
+	}
+	if w.Source == SourceFile {
+		names := []string{}
+		for _, name := range w.MonitorNames {
+			if name = strings.TrimSpace(name); name == "" {
+				return errors.New("monitors has an empty name")
+			}
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		w.MonitorNames, w.MonitorIDs = slices.Compact(names), nil
+		w.AllMonitors = len(w.MonitorNames) == 0
+	} else {
+		w.MonitorNames = []string{}
+	}
 	if w.AllMonitors || w.MonitorIDs == nil {
 		w.MonitorIDs = []int64{}
 	}
@@ -60,7 +91,7 @@ func (w *Window) Normalize() error {
 		return errors.New("the maintenance must end after it starts")
 	case w.EndsAt.Sub(w.StartsAt) > MaxLength:
 		return errors.New("a maintenance window can last at most 31 days")
-	case !w.AllMonitors && len(w.MonitorIDs) == 0:
+	case !w.AllMonitors && len(w.MonitorIDs) == 0 && len(w.MonitorNames) == 0:
 		return errors.New("choose the monitors it covers, or all monitors")
 	}
 	return nil
@@ -85,6 +116,17 @@ func (w Window) Covers(monitorID int64) bool {
 
 // Schedule is a set of windows.
 type Schedule []Window
+
+// ByName reports whether a window picks monitors by name, so a monitor
+// created or renamed may change what it covers.
+func (s Schedule) ByName() bool {
+	for _, w := range s {
+		if len(w.MonitorNames) > 0 {
+			return true
+		}
+	}
+	return false
+}
 
 // Covering returns the windows active at t that include a monitor.
 func (s Schedule) Covering(monitorID int64, t time.Time) Schedule {

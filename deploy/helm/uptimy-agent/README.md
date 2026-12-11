@@ -42,7 +42,7 @@ All annotations (`port`, `type`, `scheme`, `expected-status`, `keyword`, and `gr
 
 ## Monitors in values
 
-Same schema as [`examples/monitors.yaml`](https://github.com/uptimy/agent/blob/main/examples/monitors.yaml). Monitors and alert channels defined here are read-only in the UI, and changing or removing them is a `helm upgrade`.
+Same schema as [`examples/monitors.yaml`](https://github.com/uptimy/agent/blob/main/examples/monitors.yaml), with `statusPage` for its `status_page`. Monitors, alert channels, maintenance windows and the status page defined here are read-only in the UI, and changing or removing them is a `helm upgrade`.
 
 ```yaml
 healthchecks:
@@ -66,6 +66,16 @@ channels:
     type: slack
     url: ${SLACK_WEBHOOK_URL}
     repeat_every: 30m
+maintenance:
+  - title: Postgres upgrade
+    starts: 2026-12-20T02:00:00Z
+    ends: 2026-12-20T03:00:00Z
+    monitors: [Postgres]
+statusPage:
+  title: Shop status
+  sections:
+    - name: Shop
+      monitors: [Checkout API, Postgres]
 
 # ${PG_PASSWORD} and ${SLACK_WEBHOOK_URL} come from Secrets, so they never
 # land in the ConfigMap or the agent's database.
@@ -80,7 +90,7 @@ extraEnv:
 
 ## Public status page
 
-Give the status page its own domain: set it under **Status page → Custom domain** in the UI (e.g. `status.example.com`) and expose only that host. On it the agent serves just the status page, at `/`, plus heartbeat ping URLs; sign-in, the API and `/metrics` return 404 there, so the dashboard stays private (`kubectl port-forward`, or a second host on an internal ingress class).
+Give the status page its own domain: set it under **Status page → Custom domain** in the UI (e.g. `status.example.com`), or as `statusPage.domain` when the values set the status page (which then needs at least one section; a status page with a problem isn't applied, and the error is logged), and expose only that host. On it the agent serves just the status page, at `/`, plus heartbeat ping URLs; sign-in, the API and `/metrics` return 404 there, so the dashboard stays private (`kubectl port-forward`, or a second host on an internal ingress class).
 
 ```yaml
 ingress:
@@ -105,7 +115,8 @@ ingress:
 | `adminPassword` | `""` | Password for `admin`; empty prints a random one to the log |
 | `existingSecret` | `""` | Secret with key `ADMIN_PASSWORD` instead of `adminPassword` |
 | `agentName` | release name | How the agent is labeled in Uptimy |
-| `healthchecks` / `heartbeats` / `channels` | `[]` | Monitors and alert channels defined in values |
+| `healthchecks` / `heartbeats` / `channels` / `maintenance` | `[]` | Monitors, alert channels and maintenance windows defined in values |
+| `statusPage` | `{}` | The status page defined in values; empty leaves it to the editor |
 | `retentionDays` | `30` | How long every check result and heartbeat run is kept |
 | `historyDays` | `400` | How long daily history (uptime and response times per day) is kept; at least 90 |
 | `snapshots.enabled` | `false` | Take snapshots of the database into `/data/snapshots` |

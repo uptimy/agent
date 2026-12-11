@@ -131,3 +131,33 @@ func TestHeldAlertSurvivesRestart(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 }
+
+// A window from the monitors file names its monitors: one created after it
+// is in it as soon as it's scheduled.
+func TestMaintenanceByNameCoversNewMonitor(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	w := maintenance.Window{
+		Title: "Upgrade", StartsAt: time.Now().Add(-time.Minute), EndsAt: time.Now().Add(time.Hour),
+		MonitorNames: []string{"later"}, Source: maintenance.SourceFile,
+	}
+	if err := w.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.CreateMaintenance(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.sched.ReloadMaintenance(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name string) monitor.Monitor {
+		m := monitor.Monitor{Kind: monitor.KindHealthcheck, Name: name, Paused: true, Check: &monitor.Check{Type: monitor.TypeTCP, Target: "x:1"}}
+		if err := m.Normalize(); err != nil {
+			t.Fatal(err)
+		}
+		return f.create(t, m)
+	}
+	if other, later := mk("other"), mk("later"); f.sched.InMaintenance(other.ID) || !f.sched.InMaintenance(later.ID) {
+		t.Fatal("the window should cover only the monitor it names")
+	}
+}

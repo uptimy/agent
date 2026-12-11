@@ -13,8 +13,9 @@ existingSecret: ""         # Secret with key ADMIN_PASSWORD
 # (the pod's hostname would change on every restart).
 agentName: ""
 
-# Declarative monitors and alert channels, rendered into a ConfigMap. Same
-# schema as examples/monitors.yaml. Leave them empty to manage everything in
+# Declarative monitors, alert channels, maintenance windows and the status
+# page, rendered into a ConfigMap. Same schema as examples/monitors.yaml
+# (statusPage is its status_page). Leave them empty to manage everything in
 # the UI.
 healthchecks: []
 #  - name: Checkout API
@@ -37,6 +38,17 @@ channels: []
 #    type: slack
 #    url: ${SLACK_WEBHOOK_URL}   # from extraEnv, filled in when sending
 #    repeat_every: 30m
+maintenance: []
+#  - title: Database upgrade
+#    starts: 2026-12-20T02:00:00Z
+#    ends: 2026-12-20T03:00:00Z
+#    monitors: [Postgres]
+# With it, these values set the status page and the editor can't change it.
+statusPage: {}
+#  title: Shop status
+#  sections:
+#    - name: Shop
+#      monitors: [Checkout API, Postgres]
 
 # Every check result and heartbeat run is kept retentionDays; one row a
 # day per monitor (uptime, response time percentiles) historyDays.

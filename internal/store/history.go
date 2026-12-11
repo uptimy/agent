@@ -35,7 +35,9 @@ const (
 // inPublicMaintenance is true for a results or runs row (alias x) inside a
 // public maintenance window that covers its monitor.
 const inPublicMaintenance = `EXISTS (SELECT 1 FROM maintenance w WHERE w.public AND w.starts_at <= x.ts AND x.ts < w.ends_at
-	AND (w.all_monitors OR EXISTS (SELECT 1 FROM maintenance_monitors mm WHERE mm.maintenance_id = w.id AND mm.monitor_id = x.monitor_id)))`
+	AND (w.all_monitors OR EXISTS (SELECT 1 FROM maintenance_monitors mm WHERE mm.maintenance_id = w.id AND mm.monitor_id = x.monitor_id)
+		OR EXISTS (SELECT 1 FROM maintenance_monitor_names mn JOIN monitors mo ON mo.name = mn.name
+			WHERE mn.maintenance_id = w.id AND mo.id = x.monitor_id)))`
 
 // Daily is one UTC day of a monitor's history. For a healthcheck, Count is
 // its checks, Good the ones that were up, and the latencies are of those
