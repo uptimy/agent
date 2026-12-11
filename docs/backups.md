@@ -85,13 +85,19 @@ with the keys in `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY`.
 
 The agent already uses the SQLite settings Litestream asks for (WAL, a 5 second busy timeout, `synchronous=NORMAL`), and leaves checkpointing to SQLite's default, which Litestream works with. CI runs a drill with Litestream 0.5.18: about 20 MB written through many checkpoints and a snapshot while it replicates, then the replica restored and compared row for row.
 
-With Litestream on, restore from its replica. On an empty volume the chart's init container does it. Otherwise stop the agent and Litestream, restore the replica to a separate file, and install that with `uptimy-agent restore`, which keeps the current database (with its `-wal` and `-shm` files) aside and removes Litestream's local state (`.uptimy-agent.db-litestream`):
+With Litestream on, restore from its replica. On an empty volume the chart's init container does it. Otherwise stop the agent and Litestream, restore the replica to a separate file, and install that with `uptimy-agent restore`, which keeps the current database (with its `-wal` and `-shm` files) aside and removes Litestream's local state (`.uptimy-agent.db-litestream`). On a host with both binaries, in the agent's `DATA_DIR`:
 
 ```sh
-litestream restore -o /data/from-replica.db /data/uptimy-agent.db &&
-  uptimy-agent restore /data/from-replica.db &&
-  rm /data/from-replica.db
+litestream restore -o from-replica.db uptimy-agent.db &&
+  uptimy-agent restore from-replica.db &&
+  rm from-replica.db
 ```
+
+then start the agent and Litestream again. If `uptimy-agent restore` fails, delete `from-replica.db` before you retry: Litestream won't write over it.
+
+With Helm, scale the agent to zero and run the same three steps in pods that mount its volume at `/data`: `litestream restore -o /data/from-replica.db /data/uptimy-agent.db` with the Litestream image and the chart's `…-litestream` ConfigMap mounted as `/etc/litestream.yml` and the keys in its environment, as the sidecar has them, then `uptimy-agent restore /data/from-replica.db` with the agent image, then `rm /data/from-replica.db` with the Litestream image (the agent image has no shell). Scale the agent back up.
+
+Turn Litestream on where the agent already runs, not as part of moving it to a new volume or cluster. The init container restores from the replica, and until Litestream has run once there is none, so a moved agent would start with an empty database even though the bucket has snapshots. To move an agent that has only snapshots, move it with `restore.fromLatest`, then switch to Litestream.
 
 To go back to a snapshot instead, stop the agent and Litestream, run `uptimy-agent restore` with the snapshot, and once that succeeds delete Litestream's replica: every object under the replica `path` in Litestream's config (with the chart, in its `…-litestream` ConfigMap, such as `uptimy-agent-litestream`). Then start Litestream again, and it starts a new replica from the restored database. A replica left in place is ahead of the restored database, and Litestream would not replicate over it.
 
