@@ -41,7 +41,7 @@ INSERT INTO notification (id, name, active, config) VALUES
 	(1, 'Ops Slack', 1, '{"type":"slack","slackwebhookURL":"https://hooks.slack.com/services/T/B/x"}'),
 	(2, 'On-call', 1, '{"type":"PagerDuty","pagerdutyIntegrationKey":"0123456789abcdef0123456789abcdef"}'),
 	(3, 'Mail', 0, '{"type":"smtp","smtpHost":"smtp.example.com","smtpPort":465,"smtpSecure":true,"smtpFrom":"kuma@example.com","smtpTo":"ops@example.com","smtpCC":"cto@example.com"}'),
-	(4, 'Gotify', 1, '{"type":"gotify","gotifyserverurl":"http://gotify.lan:8080/","gotifyapplicationToken":"AbCdEf","gotifyPriority":8}'),
+	(4, 'Gotify', 1, '{"type":"gotify","gotifyserverurl":"http://gotify.lan:8080/","gotifyapplicationToken":"AbCdEfGhIjKlMnO","gotifyPriority":8}'),
 	(5, 'Pushover', 1, '{"type":"pushover","pushoveruserkey":"uKey123","pushoverapptoken":"aToken456","pushoverdevice":"phone"}'),
 	(6, 'Matrix', 1, '{"type":"matrix","homeserverUrl":"https://matrix.org","internalRoomId":"!abc:matrix.org","accessToken":"syt_token"}'),
 	(7, 'Mattermost', 1, '{"type":"mattermost","mattermostWebhookUrl":"https://mm.example.com/hooks/xyz789","mattermostchannel":"alerts","mattermostusername":"kuma"}'),
@@ -134,7 +134,7 @@ func TestRead(t *testing.T) {
 	}
 	// Services the agent reaches through Shoutrrr become "More services" channels.
 	for name, want := range map[string]string{
-		"Gotify":      "gotify://gotify.lan:8080/AbCdEf?disabletls=yes&priority=8",
+		"Gotify":      "gotify://gotify.lan:8080/AbCdEfGhIjKlMnO?disabletls=yes&priority=8",
 		"Pushover":    "pushover://shoutrrr:aToken456@uKey123/?devices=phone",
 		"Matrix":      "matrix://:syt_token@matrix.org/?rooms=%21abc%3Amatrix.org",
 		"Mattermost":  "mattermost://kuma@mm.example.com/xyz789/alerts",
