@@ -11,6 +11,9 @@ Notable changes to Uptimy Agent. The format follows [Keep a Changelog](https://k
 - **Alert channels in the monitors file.** A `channels` list in `MONITORS_FILE` / `MONITORS_YAML` sets up Slack, Discord, Teams, Telegram, ntfy, PagerDuty, email, Shoutrrr and webhook channels, with reminders, degraded alerts and the monitors they alert for (by name; all when not listed). Settings can read `${VAR}` from the environment when an alert is sent, so secrets stay out of the file and the database. They're read-only in the UI, which can still send them a test; `uptimy-agent validate` checks them. See [Configuration](docs/configuration.md#alert-channels).
 - **Litestream in the chart.** `litestream.enabled: true` adds a [Litestream](https://litestream.io) sidecar that streams every database change to the `snapshots.s3` bucket, and restores from it when the agent starts on an empty volume. A CI drill replicates through checkpoints and snapshots, restores, and compares. See [Backups](docs/backups.md#continuous-replication-with-litestream).
 
+### Changed
+- **Database targets can't reference `S3_*`, `SNAPSHOT_*` or `LITESTREAM_*` variables,** which now hold the agent's own backup settings and keys, as `ADMIN_PASSWORD` and `UPTIMY_*` already couldn't. A target that used such a variable for something else needs it renamed, in its environment and in the target.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added
