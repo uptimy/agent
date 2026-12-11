@@ -162,6 +162,15 @@ func TestEmail(t *testing.T) {
 		t.Fatalf("plain server with starttls: %v", err)
 	}
 
+	// Written in capitals: still STARTTLS.
+	n.Config.SMTPSecurity = "STARTTLS"
+	if err := n.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if err := testSender().Send(context.Background(), n, downAlert); err == nil || !strings.Contains(err.Error(), "STARTTLS") {
+		t.Fatalf("plain server with STARTTLS: %v", err)
+	}
+
 	// The same from a file channel's ${VAR}, written in capitals or left
 	// empty: still STARTTLS, and the message never reaches the server.
 	for _, sec := range []string{"STARTTLS", " starttls ", ""} {
