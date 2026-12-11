@@ -498,13 +498,10 @@ func (n Notifier) secretRefs(ch Channel) []string {
 	return names
 }
 
-// hideEnv replaces the values of these variables in err's text with the
-// references. It still unwraps to err, for IsPermanent and RetryAfter.
+// hideEnv leaves the receiver's answer out of err's text and replaces the
+// values of these variables with their references. It still unwraps to err, for IsPermanent and RetryAfter.
 func hideEnv(err error, names []string) error {
 	msg := err.Error()
-	if len(names) == 0 {
-		return err
-	}
 	// A receiver's answer may repeat the request, and a secret can be any
 	// part of the URL: leave the answer out, keeping its status.
 	var he *HTTPError

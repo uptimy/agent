@@ -96,7 +96,7 @@ func TestFileChannelErrorHidesVariables(t *testing.T) {
 	defer srv.Close()
 	t.Setenv("TEST_HOOK_TOKEN", "s3cret-token")
 	t.Setenv("TEST_HOOK_URL", srv.URL+"/hook/s3cret-token")
-	for _, url := range []string{srv.URL + "/hook/${TEST_HOOK_TOKEN}", "${TEST_HOOK_URL}"} {
+	for _, url := range []string{srv.URL + "/hook/${TEST_HOOK_TOKEN}", "${TEST_HOOK_URL}", srv.URL + "/hook/s3cret-token?${TEST_HOOK_TOKEN}"} {
 		n := Notifier{Name: "file", Type: "webhook", Source: SourceFile, Config: Config{URL: url}}
 		if err := n.Normalize(); err != nil {
 			t.Fatal(err)
