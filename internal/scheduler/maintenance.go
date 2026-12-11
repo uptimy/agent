@@ -72,7 +72,9 @@ func (s *Scheduler) Maintenance() maintenance.Schedule {
 	return append(maintenance.Schedule(nil), s.maint.windows...)
 }
 
-// watchMaintenance sends held alerts once their window ends.
+// watchMaintenance sends held alerts once their window ends. It reads the
+// windows again each time, so a reload that failed (after a monitor was
+// created, say) is made good within maintenanceCheckEvery.
 func (s *Scheduler) watchMaintenance() {
 	t := time.NewTicker(maintenanceCheckEvery)
 	defer t.Stop()
@@ -81,7 +83,10 @@ func (s *Scheduler) watchMaintenance() {
 		case <-s.ctx.Done():
 			return
 		case <-t.C:
-			s.releaseHeldAlerts()
+			if err := s.ReloadMaintenance(s.ctx); err != nil && s.ctx.Err() == nil {
+				s.log.Error("reload maintenance", "err", err)
+				s.releaseHeldAlerts()
+			}
 		}
 	}
 }
@@ -99,8 +104,9 @@ func (s *Scheduler) releaseHeldAlerts() {
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	released := map[int64]bool{}
-	for _, h := range held { // newest first
-		if s.InMaintenance(h.MonitorID) {
+	deferred := map[int64]bool{} // monitors whose newest alert couldn't be handled
+	for _, h := range held {     // newest first
+		if s.InMaintenance(h.MonitorID) || deferred[h.MonitorID] {
 			continue
 		}
 		drop := ""
@@ -109,7 +115,9 @@ func (s *Scheduler) releaseHeldAlerts() {
 		case errors.Is(err, store.ErrNotFound):
 			drop = "the monitor is gone"
 		case err != nil:
-			s.log.Error("releasing a held alert", "err", err) // tried again on the next check
+			// Tried again on the next check, with the older ones after it.
+			s.log.Error("releasing a held alert", "err", err)
+			deferred[h.MonitorID] = true
 			continue
 		case released[m.ID]:
 			drop = "a later alert went out instead"
