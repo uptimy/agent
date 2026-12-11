@@ -134,13 +134,14 @@ func (s *Store) CreateMonitor(ctx context.Context, m monitor.Monitor) (monitor.M
 // and its status page presentation is left alone (see SaveStatusPageLayout).
 func (s *Store) UpdateMonitor(ctx context.Context, m monitor.Monitor) (monitor.Monitor, error) {
 	var oldName string
-	if err := s.db.QueryRowContext(ctx, "SELECT name FROM monitors WHERE id = ?", m.ID).Scan(&oldName); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return m, ErrNotFound
-		}
-		return m, err
-	}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		// In the transaction, so a concurrent rename is seen.
+		if err := tx.QueryRowContext(ctx, "SELECT name FROM monitors WHERE id = ?", m.ID).Scan(&oldName); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE monitors SET name = ?, paused = ?, source = ?, source_ref = ?, public = ?, updated_at = ?
 			WHERE id = ? AND kind = ?`,
 			m.Name, m.Paused, m.Source, m.SourceRef, m.Public, time.Now().UTC().UnixMilli(), m.ID, m.Kind)
@@ -156,7 +157,8 @@ func (s *Store) UpdateMonitor(ctx context.Context, m monitor.Monitor) (monitor.M
 		return m, err
 	}
 	if oldName != m.Name {
-		if err := s.renamed(ctx, m.ID, oldName, m.Name); err != nil {
+		// The rename is saved: finish this even if the request goes away.
+		if err := s.renamed(context.WithoutCancel(ctx), m.ID, oldName, m.Name); err != nil {
 			return m, err
 		}
 	}

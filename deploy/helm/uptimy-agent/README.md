@@ -90,7 +90,7 @@ extraEnv:
 
 ## Public status page
 
-Give the status page its own domain: set it under **Status page → Custom domain** in the UI (e.g. `status.example.com`), or as `statusPage.domain` when the values set the status page, and expose only that host. On it the agent serves just the status page, at `/`, plus heartbeat ping URLs; sign-in, the API and `/metrics` return 404 there, so the dashboard stays private (`kubectl port-forward`, or a second host on an internal ingress class).
+Give the status page its own domain: set it under **Status page → Custom domain** in the UI (e.g. `status.example.com`), or as `statusPage.domain` when the values set the status page (which then needs at least one section; a status page with a problem isn't applied, and the error is logged), and expose only that host. On it the agent serves just the status page, at `/`, plus heartbeat ping URLs; sign-in, the API and `/metrics` return 404 there, so the dashboard stays private (`kubectl port-forward`, or a second host on an internal ingress class).
 
 ```yaml
 ingress:
