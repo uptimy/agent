@@ -166,6 +166,10 @@ func TestExampleFileParses(t *testing.T) {
 	if heartbeats < 2 {
 		t.Error("examples/monitors.yaml should show heartbeats with an interval and with cron")
 	}
+	got, _ := Check(data)
+	if len(got.Maintenance) == 0 || got.StatusPage == nil {
+		t.Error("examples/monitors.yaml should show maintenance and the status page")
+	}
 }
 
 // A file with mistakes never stops the agent: it applies what it can.

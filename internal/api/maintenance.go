@@ -69,6 +69,9 @@ func (s *Server) updateMaintenance(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.maintenanceEditable(w, r, id) {
+		return
+	}
 	var in maintenanceInput
 	if !decode(w, r, &in) {
 		return
@@ -94,6 +97,10 @@ func (s *Server) endMaintenance(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, r, err)
 		return
 	}
+	if mw.Source == maintenance.SourceFile {
+		writeError(w, http.StatusConflict, fileMaintenance)
+		return
+	}
 	if mw.StateAt(time.Now()) != maintenance.Active {
 		writeError(w, http.StatusConflict, "this maintenance isn't running")
 		return
@@ -108,12 +115,31 @@ func (s *Server) deleteMaintenance(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.maintenanceEditable(w, r, id) {
+		return
+	}
 	if err := s.Store.DeleteMaintenance(r.Context(), id); err != nil {
 		s.storeError(w, r, err)
 		return
 	}
 	s.reloadMaintenance(r)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+const fileMaintenance = "this maintenance is set in the monitors file; change it there"
+
+// maintenanceEditable answers 409 for a window from the monitors file.
+func (s *Server) maintenanceEditable(w http.ResponseWriter, r *http.Request, id int64) bool {
+	cur, err := s.Store.GetMaintenance(r.Context(), id)
+	if err != nil {
+		s.storeError(w, r, err)
+		return false
+	}
+	if cur.Source == maintenance.SourceFile {
+		writeError(w, http.StatusConflict, fileMaintenance)
+		return false
+	}
+	return true
 }
 
 func (s *Server) maintenanceSaved(w http.ResponseWriter, r *http.Request, mw maintenance.Window, err error, status int) {

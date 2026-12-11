@@ -157,8 +157,8 @@ func (s *Server) placeImported(ctx context.Context, sections []statuspage.Sectio
 		return nil
 	}
 	settings, err := s.Store.StatusPage(ctx)
-	if err != nil {
-		return err
+	if err != nil || settings.FromFile {
+		return err // the monitors file places monitors on its page
 	}
 	ids := map[string]string{} // section ID in the plan → on the page
 	for _, sec := range sections {

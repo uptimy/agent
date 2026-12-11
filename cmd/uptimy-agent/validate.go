@@ -43,7 +43,8 @@ func validate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	monitors, channels, problems := filesync.Check(data)
+	got, problems := filesync.Check(data)
+	monitors, channels := got.Monitors, got.Channels
 	report := validationReport{File: name, Errors: []string{}, Warnings: []string{}}
 	for _, p := range problems {
 		report.Errors = append(report.Errors, p.Error())
@@ -96,6 +97,24 @@ func validate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			}
 		}
 	}
+	for _, w := range got.Maintenance {
+		report.Maintenance++
+		for _, name := range w.MonitorNames {
+			if !names[name] {
+				report.Warnings = append(report.Warnings, fmt.Sprintf("maintenance %s: no monitor in this file is named %q; it covers it only if the agent has one by that name (from the UI or Kubernetes)", w.Title, name))
+			}
+		}
+	}
+	if p := got.StatusPage; p != nil {
+		report.StatusPage = true
+		for _, sec := range p.Sections {
+			for _, m := range sec.Monitors {
+				if !names[m.Name] {
+					report.Warnings = append(report.Warnings, fmt.Sprintf("status page: no monitor in this file is named %q; it shows only if the agent has one by that name (from the UI or Kubernetes)", m.Name))
+				}
+			}
+		}
+	}
 	report.Valid = len(report.Errors) == 0
 
 	if *format == "json" {
@@ -110,7 +129,12 @@ func validate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "error:", e)
 		}
 		if report.Valid {
-			fmt.Fprintf(stdout, "%s: %d healthchecks, %d heartbeats and %d channels, valid\n", name, report.Healthchecks, report.Heartbeats, report.Channels)
+			page := ""
+			if report.StatusPage {
+				page = " and the status page"
+			}
+			fmt.Fprintf(stdout, "%s: %d healthchecks, %d heartbeats, %d channels, %d maintenance %s%s, valid\n",
+				name, report.Healthchecks, report.Heartbeats, report.Channels, report.Maintenance, plural(report.Maintenance, "window", "windows"), page)
 		} else {
 			fmt.Fprintf(stderr, "%s: %d %s\n", name, len(report.Errors), plural(len(report.Errors), "problem", "problems"))
 		}
@@ -127,6 +151,8 @@ type validationReport struct {
 	Healthchecks int      `json:"healthchecks"`
 	Heartbeats   int      `json:"heartbeats"`
 	Channels     int      `json:"channels"`
+	Maintenance  int      `json:"maintenance"`
+	StatusPage   bool     `json:"status_page"`
 	Errors       []string `json:"errors"`
 	Warnings     []string `json:"warnings"`
 }

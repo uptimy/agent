@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Field, Input, Switch, Textarea } from "@/components/ui/input";
 import { ErrorNote, PageHeader } from "@/components/Layout";
 import { MonitorScope } from "@/components/MonitorPicker";
+import { ManagedIcon } from "@/components/MonitorEmpty";
 import { useCanEdit } from "@/components/AuthGate";
 
 // Planned work: monitors in a window don't page anyone while it runs. If one
@@ -125,7 +126,9 @@ function MaintenanceRow({ w, onEdit }: { w: MaintenanceWindow; onEdit: () => voi
   const badge = stateBadge[w.state];
   const covers = w.all_monitors
     ? "All monitors"
-    : `${w.monitor_ids.length} monitor${w.monitor_ids.length === 1 ? "" : "s"}`;
+    : w.monitor_names.length > 0
+      ? w.monitor_names.join(", ")
+      : `${w.monitor_ids.length} monitor${w.monitor_ids.length === 1 ? "" : "s"}`;
 
   return (
     <Card className={cn("p-5", w.state === "active" && "border-sky-500/50")}>
@@ -133,6 +136,7 @@ function MaintenanceRow({ w, onEdit }: { w: MaintenanceWindow; onEdit: () => voi
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{w.title}</span>
+            <ManagedIcon source={w.source} />
             <Badge className={badge.className}>{badge.label}</Badge>
             {w.public && <Badge>On status page</Badge>}
           </div>
@@ -143,7 +147,7 @@ function MaintenanceRow({ w, onEdit }: { w: MaintenanceWindow; onEdit: () => voi
           </div>
           {w.description && <p className="mt-2 text-sm whitespace-pre-line">{w.description}</p>}
         </div>
-        {canEdit && (
+        {canEdit && w.source !== "file" && (
           <div className="flex gap-2">
             {w.state === "active" && (
               <Button variant="outline" size="sm" onClick={() => end.mutate()} disabled={end.isPending}>

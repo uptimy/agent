@@ -37,7 +37,8 @@ channels:
 
 func TestParseChannels(t *testing.T) {
 	t.Setenv("TEST_SLACK_URL", "https://hooks.slack.com/services/T/B/secret")
-	_, channels, problems := Check([]byte(channelsDoc))
+	got, problems := Check([]byte(channelsDoc))
+	channels := got.Channels
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
@@ -68,7 +69,7 @@ func TestParseChannels(t *testing.T) {
 		"bad setting beside an unset var": "channels:\n  - {name: a, type: email, smtp_host: h, smtp_from: a@b.c, smtp_to: a@b.c, smtp_password: '${TEST_UNSET_PW}', smtp_security: carrier-pigeon}\n",
 	} {
 		t.Setenv("TEST_SLACK_URL_BAD", "nope")
-		if _, _, problems := Check([]byte(bad)); len(problems) == 0 {
+		if _, problems := Check([]byte(bad)); len(problems) == 0 {
 			t.Errorf("%s: no problem reported", name)
 		}
 	}
@@ -77,7 +78,8 @@ func TestParseChannels(t *testing.T) {
 // A ${VAR} is filled in when sending, and the error for an unset one names
 // it without failing the channel's save.
 func TestChannelResolvesWhenSending(t *testing.T) {
-	_, channels, _ := Check([]byte(channelsDoc))
+	got, _ := Check([]byte(channelsDoc))
+	channels := got.Channels
 	pager := channels[1]
 	if _, err := pager.ResolvedConfig(); err == nil || !strings.Contains(err.Error(), "TEST_PD_KEY is not set") {
 		t.Fatalf("unset variable: %v", err)
@@ -203,7 +205,8 @@ func TestExampleFileHasEveryChannel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, channels, problems := Check(data)
+	got, problems := Check(data)
+	channels := got.Channels
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}

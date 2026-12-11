@@ -1,5 +1,5 @@
-// Package filesync loads healthchecks, heartbeats and alert channels from
-// YAML, so they can be managed in Git (a ConfigMap, a mounted file, or an
+// Package filesync loads healthchecks, heartbeats, alert channels,
+// maintenance windows and the status page from YAML, so they can be managed in Git (a ConfigMap, a mounted file, or an
 // env var on a PaaS). See examples/monitors.yaml for the format.
 package filesync
 
@@ -16,10 +16,12 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/uptimy/agent/internal/maintenance"
 	"github.com/uptimy/agent/internal/managed"
 	"github.com/uptimy/agent/internal/monitor"
 	"github.com/uptimy/agent/internal/notify"
 	"github.com/uptimy/agent/internal/schema"
+	"github.com/uptimy/agent/internal/statuspage"
 	"github.com/uptimy/agent/internal/store"
 )
 
@@ -28,10 +30,13 @@ type File struct {
 	Healthchecks []HealthcheckEntry `yaml:"healthchecks"`
 	Heartbeats   []HeartbeatEntry   `yaml:"heartbeats"`
 	Channels     []ChannelEntry     `yaml:"channels"`
+	Maintenance  []MaintenanceEntry `yaml:"maintenance"`
+	StatusPage   *StatusPageEntry   `yaml:"status_page"`
 }
 
 // common holds what both kinds share. Whether a monitor is on the status
-// page, and where, is set in the status page editor, not here.
+// page, and where, is set in the status page editor, or in the file's
+// status_page.
 type common struct {
 	Name   string `yaml:"name"`
 	Paused bool   `yaml:"paused"`
@@ -110,30 +115,46 @@ type Desired = managed.Desired
 
 // Parse decodes and validates YAML.
 func Parse(data []byte) ([]Desired, error) {
-	out, _, problems := Check(data)
-	if len(problems) > 0 {
-		return nil, problems[0]
+	c := check(data)
+	if len(c.problems) > 0 {
+		return nil, c.problems[0]
 	}
-	return out, nil
+	return c.desired, nil
+}
+
+// Contents is what a file sets, without the entries that have problems.
+type Contents struct {
+	Monitors    []Desired
+	Channels    []notify.Notifier
+	Maintenance []maintenance.Window
+	// StatusPage is nil if the file doesn't set it (or it has a problem).
+	StatusPage *statuspage.Settings
 }
 
 // Check decodes and validates YAML like Parse, but reports every problem,
-// for `uptimy-agent validate`. The monitors are those without problems.
-func Check(data []byte) ([]Desired, []notify.Notifier, []error) {
+// for `uptimy-agent validate`.
+func Check(data []byte) (Contents, []error) {
 	c := check(data)
-	return c.desired, c.channels, c.problems
+	return Contents{Monitors: c.desired, Channels: c.channels, Maintenance: c.maintenance, StatusPage: c.page}, c.problems
 }
 
 // checked is a decoded and validated file.
 type checked struct {
-	desired  []Desired
-	channels []notify.Notifier
+	desired     []Desired
+	channels    []notify.Notifier
+	maintenance []maintenance.Window
+	// page is the file's status page, if it has a valid one.
+	page     *statuspage.Settings
 	problems []error
-	// invalid are the names of the monitors with problems, and
-	// invalidChannels the channels'.
-	invalid, invalidChannels []string
+	// invalid are the names of the monitors with problems,
+	// invalidChannels the channels' and invalidMaintenance the windows'
+	// titles.
+	invalid, invalidChannels, invalidMaintenance []string
+	// pageInvalid: the file has a status page, with a problem.
+	pageInvalid bool
 	// whole: the problems are the file's, not single entries': YAML that
-	// doesn't decode, or two monitors or channels with one name.
+	// doesn't decode, or two monitors, channels or maintenance windows with
+	// one name.
 	whole bool
 }
 
@@ -172,6 +193,33 @@ func check(data []byte) checked {
 			continue
 		}
 		c.channels = append(c.channels, n)
+	}
+	for i, e := range f.Maintenance {
+		w, err := e.window()
+		if err != nil {
+			c.problems = append(c.problems, fmt.Errorf("maintenance %d (%s): %w", i+1, e.Title, err))
+			c.invalidMaintenance = append(c.invalidMaintenance, strings.TrimSpace(e.Title))
+			continue
+		}
+		c.maintenance = append(c.maintenance, w)
+	}
+	titles := map[string]bool{}
+	for _, e := range f.Maintenance {
+		title := strings.TrimSpace(e.Title)
+		if titles[title] && title != "" {
+			c.problems = append(c.problems, fmt.Errorf("two maintenance windows are titled %q; titles must be unique", title))
+			c.whole = true
+		}
+		titles[title] = true
+	}
+	if f.StatusPage != nil {
+		p, err := f.StatusPage.settings()
+		if err != nil {
+			c.problems = append(c.problems, fmt.Errorf("status_page: %w", err))
+			c.pageInvalid = true
+		} else {
+			c.page = &p
+		}
 	}
 	channelNames := map[string]bool{}
 	for _, e := range f.Channels {
@@ -256,8 +304,10 @@ func Sync(ctx context.Context, st *store.Store, desired []Desired) (created, upd
 // Result is what Apply did with a monitors file.
 type Result struct {
 	Created, Updated, Deleted int
-	// Channels is what changed in the channels.
-	Channels ChannelChanges
+	// Channels is what changed in the channels, and Maintenance in the
+	// maintenance windows.
+	Channels    ChannelChanges
+	Maintenance MaintenanceChanges
 	// Held: the file as a whole couldn't be used, so nothing changed.
 	Held bool
 	// Problems are why it was held, or the monitors that were skipped.
@@ -270,9 +320,11 @@ type Result struct {
 //   - YAML that doesn't decode (a syntax error, a misspelled setting) or two
 //     monitors with one name: the whole file is held back and the monitors
 //     stay as the last good file left them.
-//   - A monitor with a problem is skipped: if the file had it before, it keeps
-//     its last good settings (and its history); if it's new, it isn't
-//     created. The other monitors are applied.
+//   - A monitor, channel or maintenance window with a problem is skipped:
+//     if the file had it before, it keeps its last good settings (and its
+//     history); if it's new, it isn't created. The rest is applied.
+//   - A status page with a problem keeps the last good one. A file without
+//     status_page hands the page back to the editor, as the file left it.
 //
 // The error is the store's.
 func Apply(ctx context.Context, st *store.Store, data []byte) (Result, error) {
@@ -296,8 +348,17 @@ func Apply(ctx context.Context, st *store.Store, data []byte) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	channels, err := syncChannels(ctx, st, c.channels, c.invalidChannels)
-	return Result{Created: created, Updated: updated, Deleted: deleted, Channels: channels, Problems: c.problems}, err
+	res := Result{Created: created, Updated: updated, Deleted: deleted, Problems: c.problems}
+	if res.Channels, err = syncChannels(ctx, st, c.channels, c.invalidChannels); err != nil {
+		return res, err
+	}
+	if res.Maintenance, err = syncMaintenance(ctx, st, c.maintenance, c.invalidMaintenance); err != nil {
+		return res, err
+	}
+	if !c.pageInvalid { // an invalid page keeps the last good one
+		err = st.SetFileStatusPage(ctx, c.page)
+	}
+	return res, err
 }
 
 // ChannelChanges counts what syncChannels wrote.

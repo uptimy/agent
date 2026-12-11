@@ -90,6 +90,7 @@ func (s *Scheduler) Wait() {
 // Upsert (re)starts watching m after it was created or changed. Paused
 // monitors are stopped.
 func (s *Scheduler) Upsert(m monitor.Monitor) {
+	s.reloadNamedMaintenance()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

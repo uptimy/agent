@@ -223,6 +223,8 @@ func (s *Server) storeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, store.ErrStatusPageFromFile):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, store.ErrUnknownMonitor):
 		writeError(w, http.StatusBadRequest, "a selected monitor no longer exists; reload and try again")
 	default:

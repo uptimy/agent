@@ -9,6 +9,7 @@ package statuspage
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"net/url"
 	"regexp"
@@ -41,12 +42,46 @@ type Settings struct {
 	// Sections group monitors, in display order. A monitor on the page with
 	// no (known) section goes in the first; with no sections, nothing shows.
 	Sections []Section `json:"sections"`
+
+	// FromFile: the monitors file sets the page, and the editor can't
+	// change it. Its sections then list their monitors by name, which
+	// decide what's on the page (see Place), not the monitors' own
+	// settings.
+	FromFile bool `json:"from_file"`
 }
 
 // Section is a named group of monitors.
 type Section struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Monitors, for a page from the file, in order.
+	Monitors []Placed `json:"monitors,omitempty"`
+}
+
+// Placed is a monitor on a page from the file, by name, with the name the
+// page shows if it's different.
+type Placed struct {
+	Name  string `json:"name"`
+	Label string `json:"label,omitempty"`
+}
+
+// Place sets whether and where m is shown, for a page from the file: by its
+// name in the sections' lists. Other pages leave m as it is.
+func (p Settings) Place(m *monitor.Monitor) {
+	if !p.FromFile {
+		return
+	}
+	m.Public, m.StatusLabel, m.StatusSection, m.StatusOrder = false, "", "", 0
+	order := 0
+	for _, sec := range p.Sections {
+		for _, e := range sec.Monitors {
+			order++
+			if e.Name == m.Name {
+				m.Public, m.StatusLabel, m.StatusSection, m.StatusOrder = true, e.Label, sec.ID, order
+				return
+			}
+		}
+	}
 }
 
 // Defaults are the settings of a page nobody has edited: on, with one
@@ -97,7 +132,7 @@ func (p *Settings) Validate() error {
 			return errors.New("the website link must be an http(s) address, e.g. https://example.com")
 		}
 	}
-	seen := map[string]bool{}
+	seen, placed := map[string]bool{}, map[string]bool{}
 	for i := range p.Sections {
 		sec := &p.Sections[i]
 		sec.Name = strings.TrimSpace(sec.Name)
@@ -108,6 +143,22 @@ func (p *Settings) Validate() error {
 			return errors.New("invalid section; reload and try again")
 		}
 		seen[sec.ID] = true
+		if !p.FromFile {
+			sec.Monitors = nil
+		}
+		for j := range sec.Monitors {
+			e := &sec.Monitors[j]
+			e.Name, e.Label = strings.TrimSpace(e.Name), strings.TrimSpace(e.Label)
+			switch {
+			case e.Name == "":
+				return fmt.Errorf("section %s has a monitor without a name", sec.Name)
+			case placed[e.Name]:
+				return fmt.Errorf("%s is in the page twice; a monitor is shown once", e.Name)
+			case len(e.Label) > 100:
+				return errors.New("keep display names under 100 characters")
+			}
+			placed[e.Name] = true
+		}
 	}
 	return nil
 }

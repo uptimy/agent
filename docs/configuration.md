@@ -1,6 +1,6 @@
 # Configuration
 
-Environment variables set how the agent runs, its secrets, and (optionally) monitors and alert channels as code. Everything else, including the status page and Uptimy alerting, is set in the UI and kept in the agent's database.
+Environment variables set how the agent runs, its secrets, and (optionally) monitors, alert channels, maintenance windows and the status page as code. Everything else, including Uptimy alerting, is set in the UI and kept in the agent's database.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ Environment variables set how the agent runs, its secrets, and (optionally) moni
 | `DATA_DIR` | `./data` (`/data` in the image) | Where the SQLite database lives |
 | `ADMIN_USERNAME` | `admin` | Username of the default admin created on first start |
 | `ADMIN_PASSWORD` | – | That admin's password (min 8 chars). If unset, a random one is printed in the log on first start and must be changed at first sign-in. Setting it later resets the password, which is also how you recover a lost admin login |
-| `MONITORS_FILE` | – | Path to a YAML file of monitors and alert channels |
+| `MONITORS_FILE` | – | Path to a YAML file of monitors, alert channels, maintenance windows and the status page |
 | `MONITORS_YAML` | – | The YAML itself, for platforms where mounting files is awkward |
 | `KUBERNETES_DISCOVERY` | `true` | Create monitors for resources labeled `upti.my/monitor: "true"` (see [Auto-discovery](kubernetes.md#auto-discovery)). Only applies inside a cluster |
 | `RETENTION_DAYS` | `30` | How long every check result, heartbeat run, event and alert is kept. A monitor's current status is kept however old |
@@ -21,9 +21,9 @@ Environment variables set how the agent runs, its secrets, and (optionally) moni
 
 ## Monitors in YAML
 
-The file has three lists, `healthchecks`, `heartbeats` and `channels`; see [`examples/monitors.yaml`](../examples/monitors.yaml) for every check type, both kinds of schedule and every channel type. Monitors from YAML are matched by name: changing one keeps its history, and removing one deletes it on the next start. They're shown read-only in the UI, though you can still pause them during maintenance and add them to the status page. Monitors created in the UI are never touched by the file. Unknown settings are an error, so a typo doesn't go unnoticed.
+The file has four lists, `healthchecks`, `heartbeats`, `channels` and `maintenance`, and the `status_page`, all optional; see [`examples/monitors.yaml`](../examples/monitors.yaml) for every check type, both kinds of schedule, every channel type, a maintenance window and a status page. Monitors from YAML are matched by name: changing one keeps its history, and removing one deletes it on the next start. They're shown read-only in the UI, though you can still pause them during maintenance and, unless the file sets the status page, add them to it. Monitors created in the UI are never touched by the file. Unknown settings are an error, so a typo doesn't go unnoticed.
 
-A file with mistakes doesn't stop the agent. If it doesn't parse (a YAML syntax error, an unknown setting) or two monitors or two channels share a name, none of it is applied and everything stays as the last good file left it. If only some monitors or channels are invalid, the rest are applied; an invalid one keeps its last good settings, or isn't created if it's new. Either way the error is logged and shown on the dashboard and the monitor lists until a restart with a fixed file. A database target whose `${VAR}` is unset or isn't a valid URL is applied too; only its checks fail, saying which variable is wrong.
+A file with mistakes doesn't stop the agent. If it doesn't parse (a YAML syntax error, an unknown setting), or two monitors, two channels or two maintenance windows share a name, none of it is applied and everything stays as the last good file left it. If only some entries are invalid, the rest are applied; an invalid one keeps its last good settings, or isn't created if it's new. An invalid status page keeps the last good one. Either way the error is logged and shown on the dashboard and the monitor lists until a restart with a fixed file. A database target whose `${VAR}` is unset or isn't a valid URL is applied too; only its checks fail, saying which variable is wrong.
 
 ### Alert channels
 
@@ -50,6 +50,46 @@ Text settings can read `${VAR}` from the agent's environment. They're filled in 
 
 Channels from the file are matched by name and shown read-only in the UI: you can send a test, not edit or delete them. Channels made in the UI are never touched by the file, even one with the same name.
 
+### Maintenance
+
+`maintenance` schedules planned work, like **Maintenance** in the UI:
+
+```yaml
+maintenance:
+  - title: Database upgrade
+    description: Upgrading to Postgres 17.
+    starts: 2026-12-20T02:00:00Z   # RFC 3339, with a zone
+    ends: 2026-12-20T03:00:00Z
+    monitors: [API, Postgres]      # without it, every monitor
+    public: false                  # not announced on the status page (it is by default)
+```
+
+`monitors` is matched by name, so it covers monitors from the file, the UI and Kubernetes discovery, including ones created during the window. A window can last up to 31 days. Windows are matched by title: changing one updates it, and removing it from the file deletes it, also while it's running, which sends the alerts it held for monitors still down. A past window is kept while it's in the file (the status page lists completed ones for a week, as usual), so remove old ones when you like. Windows from the file are read-only in the UI: they can't be edited, ended early or deleted there. Windows made in the UI are never touched by the file, even one with the same title.
+
+### Status page
+
+`status_page` sets the status page and the monitors on it:
+
+```yaml
+status_page:
+  title: Acme status
+  description: Questions? ops@acme.example
+  website_url: https://acme.example
+  accent_color: "#336699"
+  domain: status.acme.example      # optional; see Status page
+  sections:
+    - name: Website
+      monitors: [Website]
+    - name: API
+      monitors:
+        - {name: API health, label: API}   # label: the name the page shows
+        - Postgres
+```
+
+The other settings are `enabled` and `show_events` (both `true` unless set to `false`) and `history_days` (30, 60 or 90; 90 by default). Each section lists its monitors by name, in order, and a monitor can be on the page once. A name no monitor has yet shows as soon as one is created with it. Monitors not listed aren't on the page.
+
+With `status_page` in the file, the editor shows the page read-only: its settings, sections and domain are changed in the file. Logos and the announcement are still set in the UI. Remove `status_page` and the editor takes over on the next start, with the page as the file left it.
+
 Check a file before it ships, in CI or a pre-commit hook, without starting the agent:
 
 ```sh
@@ -57,7 +97,7 @@ uptimy-agent validate monitors.yaml           # or - for stdin; with no file, MO
 docker run --rm -v "$PWD:/w" ghcr.io/uptimy/agent validate /w/monitors.yaml
 ```
 
-It reports every problem with its monitor or channel and exits 1 if there are any. A `${VAR}` a database target or a channel uses that isn't set is a warning, since CI rarely has the secrets; `--strict-env` makes it an error. A database target whose variables don't make a valid URL is also a warning, while a channel whose variables are set to an invalid value is an error. A channel's monitor name that no monitor in the file has is always a warning, since it may be one from the UI or Kubernetes. `--format json` prints a report for tools.
+It reports every problem with its monitor, channel, maintenance window or status page and exits 1 if there are any. A `${VAR}` a database target or a channel uses that isn't set is a warning, since CI rarely has the secrets; `--strict-env` makes it an error. A database target whose variables don't make a valid URL is also a warning, while a channel whose variables are set to an invalid value is an error. A monitor name in a channel, a maintenance window or the status page that no monitor in the file has is always a warning, since it may be one from the UI or Kubernetes. `--format json` prints a report for tools.
 
 ## Users and roles
 

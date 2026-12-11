@@ -75,7 +75,25 @@ func (s *Store) ListMonitors(ctx context.Context) ([]monitor.Monitor, error) {
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, s.place(ctx, out...)
+}
+
+// place sets where monitors are on the status page when the monitors file
+// sets it: by name, so monitors created, discovered or renamed later are
+// placed too.
+func (s *Store) place(ctx context.Context, ms ...monitor.Monitor) error {
+	p, err := s.StatusPage(ctx)
+	if err != nil || !p.FromFile {
+		return err
+	}
+	for i := range ms {
+		p.Place(&ms[i])
+	}
+	return nil
 }
 
 // GetMonitor returns one monitor.
@@ -84,7 +102,12 @@ func (s *Store) GetMonitor(ctx context.Context, id int64) (monitor.Monitor, erro
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, ErrNotFound
 	}
-	return m, err
+	if err != nil {
+		return m, err
+	}
+	ms := []monitor.Monitor{m}
+	err = s.place(ctx, ms...)
+	return ms[0], err
 }
 
 // CreateMonitor inserts m and returns it with its ID and timestamps set.

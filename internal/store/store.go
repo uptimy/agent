@@ -361,6 +361,16 @@ var migrations = []string{
 		PRIMARY KEY (notifier_id, name)
 	) WITHOUT ROWID;
 	CREATE INDEX notifier_monitor_names_name ON notifier_monitor_names(name);`,
+
+	// 14: maintenance windows from the monitors file, which pick monitors by
+	// name.
+	`ALTER TABLE maintenance ADD COLUMN source TEXT NOT NULL DEFAULT 'ui';
+	CREATE TABLE maintenance_monitor_names (
+		maintenance_id INTEGER NOT NULL REFERENCES maintenance(id) ON DELETE CASCADE,
+		name TEXT NOT NULL,
+		PRIMARY KEY (maintenance_id, name)
+	) WITHOUT ROWID;
+	CREATE INDEX maintenance_monitor_names_name ON maintenance_monitor_names(name);`,
 }
 
 // SnapshotTo writes a consistent copy of the database to path, which must
@@ -506,8 +516,9 @@ func (s *Store) Prune(ctx context.Context, rawBefore, historyBefore time.Time) e
 			}
 		}
 		// Windows are kept as long as the raw rows they cover, which a late
-		// write can roll up again.
-		if _, err := s.db.ExecContext(ctx, "DELETE FROM maintenance WHERE ends_at < ?", ms); err != nil {
+		// write can roll up again. The monitors file's stay while it lists
+		// them; it would only add them back.
+		if _, err := s.db.ExecContext(ctx, "DELETE FROM maintenance WHERE ends_at < ? AND source = 'ui'", ms); err != nil {
 			return err
 		}
 		if from, err := s.rawFrom(ctx); err != nil {

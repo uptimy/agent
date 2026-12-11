@@ -335,9 +335,13 @@ export interface MaintenanceWindow {
   public: boolean; // announced on the status page
   created_at: string;
   state: "scheduled" | "active" | "ended";
+  /** "file": set in the monitors file, read-only here. */
+  source: "ui" | "file";
+  /** The monitors a window from the file covers, by name; empty for all. */
+  monitor_names: string[];
 }
 
-export type MaintenanceInput = Omit<MaintenanceWindow, "id" | "created_at" | "state">;
+export type MaintenanceInput = Omit<MaintenanceWindow, "id" | "created_at" | "state" | "source" | "monitor_names">;
 
 // ── API tokens and importing ──────────────────────────────────────────────
 
@@ -628,6 +632,8 @@ export interface StatusPageSettings {
   /** Days of bars, at most (fewer on narrow screens), and the period of each monitor's uptime. */
   history_days: 30 | 60 | 90;
   sections: StatusSection[];
+  /** The monitors file sets the page; only logos and the announcement change here. */
+  from_file: boolean;
 }
 
 export interface StatusPageMonitor {
@@ -812,7 +818,9 @@ export const api = {
   removeAnnouncement: () => request<void>("DELETE", "/api/status-page/announcement"),
   statusPageConfig: () => request<StatusPageConfig>("GET", "/api/status-page"),
   saveStatusPageConfig: (
-    c: StatusPageSettings & { monitors: { id: number; public: boolean; label: string; section: string }[] },
+    c: Omit<StatusPageSettings, "from_file"> & {
+      monitors: { id: number; public: boolean; label: string; section: string }[];
+    },
   ) => request<StatusPageConfig>("PUT", "/api/status-page", c),
   // The image travels as base64 in JSON: the server only accepts JSON writes.
   uploadStatusPageLogo: (variant: "light" | "dark", data: string) =>

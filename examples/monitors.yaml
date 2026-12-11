@@ -1,9 +1,9 @@
-# Healthchecks, heartbeats and alert channels as code. Load with
-# MONITORS_FILE=/path/to/file, or put the YAML itself in MONITORS_YAML (handy
-# on Railway and other PaaS). Monitors and channels are matched by name:
-# edits here keep their history, and entries removed from the file are
-# deleted on the next start. Which monitors appear on the status page, and
-# where, is set in the status page editor.
+# Healthchecks, heartbeats, alert channels, maintenance windows and the
+# status page as code. Load with MONITORS_FILE=/path/to/file, or put the YAML
+# itself in MONITORS_YAML (handy on Railway and other PaaS). Monitors and
+# channels are matched by name, maintenance windows by title: edits here keep
+# their history, and entries removed from the file are deleted on the next
+# start. Every section is optional.
 
 # Healthchecks: the agent checks a target on an interval.
 healthchecks:
@@ -140,3 +140,31 @@ channels:
     type: webhook
     url: https://hooks.example.com/uptimy
     enabled: false                   # kept, but sends nothing
+
+# Maintenance: planned work. Monitors it covers are checked as usual but
+# don't alert; one still down when it ends alerts then.
+maintenance:
+  - title: Database upgrade
+    description: Upgrading to Postgres 17. The API may be unavailable for a few minutes.
+    starts: 2026-12-20T02:00:00Z     # RFC 3339, with a zone
+    ends: 2026-12-20T03:00:00Z
+    monitors: [API health, Postgres] # without it, every monitor
+    public: true                     # announce it on the status page (the default)
+
+# The status page. With it, the file decides the page's settings and which
+# monitors it shows, in sections, and the editor can't change them. Logos and
+# the announcement are still set in the UI. Without it, the editor does.
+status_page:
+  title: Example status
+  description: Questions? ops@example.com
+  website_url: https://example.com
+  accent_color: "#336699"
+  # enabled: true, show_events: true, history_days: 90 (30, 60 or 90), domain: status.example.com
+  sections:
+    - name: Website
+      monitors: [Website, Certificate]
+    - name: API
+      monitors:
+        - {name: API health, label: API}   # label: the name the page shows
+        - Postgres
+        - Queue worker

@@ -37,6 +37,20 @@ func (s *Scheduler) ReloadMaintenance(ctx context.Context) error {
 	return nil
 }
 
+// reloadNamedMaintenance reloads the windows if one picks monitors by name:
+// a monitor created or renamed may now be one of them.
+func (s *Scheduler) reloadNamedMaintenance() {
+	s.maint.mu.Lock()
+	byName := s.maint.windows.ByName()
+	s.maint.mu.Unlock()
+	if !byName {
+		return
+	}
+	if err := s.ReloadMaintenance(s.ctx); err != nil {
+		s.log.Error("reload maintenance", "err", err)
+	}
+}
+
 // InMaintenance reports whether a monitor is in a maintenance window now.
 func (s *Scheduler) InMaintenance(monitorID int64) bool {
 	s.maint.mu.Lock()

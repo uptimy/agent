@@ -202,6 +202,55 @@ function Sortable({
   );
 }
 
+/** The sections of a page the monitors file sets: shown, not edited. */
+export function FileSections({ draft }: { draft: StatusPageConfig }) {
+  return (
+    <Card section>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <LayoutList className="size-4" /> Sections
+        </CardTitle>
+        <CardDescription>
+          The monitors visitors see, as the monitors file lists them. Empty sections are hidden.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-8 border-0 bg-transparent p-0">
+        {draft.sections.map((section) => {
+          const members = monitorsIn(draft, section.id);
+          return (
+            <div key={section.id}>
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden
+                  className="h-5 w-1 shrink-0 rounded-full"
+                  style={{ background: draft.accent_color || DEFAULT_ACCENT }}
+                />
+                <span className="flex-1 font-semibold">{section.name}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {members.length} monitor{members.length === 1 ? "" : "s"}
+                </span>
+              </div>
+              {members.length > 0 && (
+                <div className="mt-3 flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+                  {members.map((m) => (
+                    <div key={m.id} className="px-4 py-2">
+                      <div className="text-sm font-medium">{m.label || m.name}</div>
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Badge className="py-0">{m.type_label}</Badge>
+                        {m.label && <span className="truncate">{m.name}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
+
 function SectionCard({
   draft,
   section,
