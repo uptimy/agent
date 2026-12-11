@@ -21,11 +21,16 @@ const maintenanceCheckEvery = 15 * time.Second
 type maintenanceState struct {
 	mu      sync.Mutex
 	windows maintenance.Schedule
+	// reload serializes reloads, so an older read never replaces a newer
+	// one (a window by name covers a monitor only once it exists).
+	reload sync.Mutex
 }
 
 // ReloadMaintenance reads the current and upcoming windows; call it after
 // they change.
 func (s *Scheduler) ReloadMaintenance(ctx context.Context) error {
+	s.maint.reload.Lock()
+	defer s.maint.reload.Unlock()
 	ws, err := s.store.ListMaintenance(ctx, time.Now())
 	if err != nil {
 		return err

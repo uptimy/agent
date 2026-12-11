@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/uptimy/agent/internal/monitor"
@@ -132,6 +133,13 @@ func (s *Store) CreateMonitor(ctx context.Context, m monitor.Monitor) (monitor.M
 // UpdateMonitor saves m's name, state and settings. Its kind can't change,
 // and its status page presentation is left alone (see SaveStatusPageLayout).
 func (s *Store) UpdateMonitor(ctx context.Context, m monitor.Monitor) (monitor.Monitor, error) {
+	var oldName string
+	if err := s.db.QueryRowContext(ctx, "SELECT name FROM monitors WHERE id = ?", m.ID).Scan(&oldName); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return m, ErrNotFound
+		}
+		return m, err
+	}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE monitors SET name = ?, paused = ?, source = ?, source_ref = ?, public = ?, updated_at = ?
 			WHERE id = ? AND kind = ?`,
@@ -147,7 +155,30 @@ func (s *Store) UpdateMonitor(ctx context.Context, m monitor.Monitor) (monitor.M
 	if err != nil {
 		return m, err
 	}
+	if oldName != m.Name {
+		if err := s.renamed(ctx, m.ID, oldName, m.Name); err != nil {
+			return m, err
+		}
+	}
 	return s.GetMonitor(ctx, m.ID)
+}
+
+// renamed rolls up again the past days of the public windows from the
+// monitors file that covered the monitor by its old name, or cover it by
+// its new one: those days now count (or no longer count) towards its uptime.
+func (s *Store) renamed(ctx context.Context, id int64, oldName, newName string) error {
+	ws, err := s.ListFileMaintenance(ctx)
+	if err != nil {
+		return err
+	}
+	for _, w := range ws {
+		if w.Public && (slices.Contains(w.MonitorNames, oldName) || slices.Contains(w.MonitorNames, newName)) {
+			if err := s.changed(ctx, id, w.StartsAt, w.EndsAt); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // saveSettings writes the settings for m's kind.
