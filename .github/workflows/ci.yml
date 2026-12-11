@@ -51,6 +51,17 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
 
+  # The chart's Litestream option: replicate while SQLite checkpoints,
+  # restore, compare, start the agent on the copy.
+  litestream:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: scripts/litestream-drill.sh
+
   web:
     runs-on: ubuntu-24.04
     defaults:

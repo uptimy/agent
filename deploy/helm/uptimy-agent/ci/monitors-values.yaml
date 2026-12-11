@@ -36,5 +36,5 @@ snapshots:
     bucket: uptimy-agent-backups
     prefix: agents/ci
     existingSecret: uptimy-agent-s3
-restore:
-  fromLatest: true
+litestream:
+  enabled: true

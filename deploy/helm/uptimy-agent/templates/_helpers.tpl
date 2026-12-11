@@ -52,3 +52,26 @@ app.kubernetes.io/instance: {{ .Release.Name }}
             {{- end }}
             {{- end }}
 {{- end }}
+
+{{/* What Litestream's sidecar and init container share: keys, volumes, security. */}}
+{{- define "uptimy-agent.litestreamContainer" -}}
+env:
+  # Read by Litestream as they are; expanded into its YAML, a key with a
+  # character like ": " would break the file.
+  - name: LITESTREAM_ACCESS_KEY_ID
+    valueFrom: { secretKeyRef: { name: {{ .Values.snapshots.s3.existingSecret }}, key: S3_ACCESS_KEY_ID } }
+  - name: LITESTREAM_SECRET_ACCESS_KEY
+    valueFrom: { secretKeyRef: { name: {{ .Values.snapshots.s3.existingSecret }}, key: S3_SECRET_ACCESS_KEY } }
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+volumeMounts:
+  - name: data
+    mountPath: /data
+  - name: litestream
+    mountPath: /etc/litestream.yml
+    subPath: litestream.yml
+    readOnly: true
+{{- end }}

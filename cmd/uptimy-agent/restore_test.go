@@ -179,12 +179,19 @@ func TestRestoreKeepsTheCurrentDatabase(t *testing.T) {
 	current, cur := agentWith(t, "current")
 	cur.Close()
 	dataDir := filepath.Dir(current)
+	litestream := filepath.Join(dataDir, ".uptimy-agent.db-litestream")
+	if err := os.MkdirAll(filepath.Join(litestream, "ltx"), 0o750); err != nil {
+		t.Fatal(err)
+	}
 
 	code, out := runRestore(t, dataDir, snap)
 	if code != 0 {
 		t.Fatalf("restore: %d %s", code, out)
 	}
 	checkRestored(t, dataDir, "web")
+	if _, err := os.Stat(litestream); !os.IsNotExist(err) {
+		t.Fatalf("Litestream's state for the old database is still there: %v", err)
+	}
 	aside, _ := filepath.Glob(current + ".before-restore-*")
 	if len(aside) != 1 || !strings.Contains(out, aside[0]) {
 		t.Fatalf("kept %v; output %s", aside, out)

@@ -104,6 +104,8 @@ ingress:
 | `snapshots.s3.endpoint` / `.region` / `.bucket` / `.prefix` | `""` | Upload each snapshot to this S3-compatible bucket; setting `bucket` turns snapshots on |
 | `snapshots.s3.existingSecret` | `""` | Secret with `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`; required with `bucket` |
 | `restore.fromLatest` | `false` | When the volume has no database, restore the newest snapshot from `snapshots.s3` first (an init container) |
+| `litestream.enabled` | `false` | Stream every database change to `snapshots.s3`'s bucket under `<prefix>/litestream` with a [Litestream](https://litestream.io) sidecar, and restore from it when the volume has no database |
+| `litestream.image` / `.resources` | `litestream/litestream:0.5.18` | The sidecar's image and resources |
 | `trustedProxies` | `private` | Proxies whose `X-Forwarded-For`/`-Proto` headers are believed: `private`, addresses or CIDRs, or `none` |
 | `metrics.serviceMonitor.enabled` | `false` | Create a Prometheus Operator ServiceMonitor for `/metrics` |
 | `metrics.serviceMonitor.tokenSecret.name` / `.key` | `""` / `token` | Secret with an agent API token (read-only is enough); required when enabled |
