@@ -41,8 +41,7 @@ func (s *Store) InsertEventAlert(ctx context.Context, e monitor.Event, alerts []
 			if a.Slowness() {
 				onlyDegraded = " AND alert_on_degraded = 1"
 			}
-			notifierIDs, err := queryIDs(ctx, tx, `SELECT id FROM notifiers WHERE enabled = 1`+onlyDegraded+` AND (all_monitors = 1 OR id IN
-				(SELECT notifier_id FROM notifier_monitors WHERE monitor_id = ?)) ORDER BY id`, e.MonitorID)
+			notifierIDs, err := queryIDs(ctx, tx, `SELECT id FROM notifiers WHERE enabled = 1`+onlyDegraded+` AND `+routesTo+` ORDER BY id`, e.MonitorID)
 			if err != nil {
 				return err
 			}

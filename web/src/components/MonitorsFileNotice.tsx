@@ -17,7 +17,7 @@ export function MonitorsFileNotice() {
         {p.applied ? (
           <>
             <code className="font-mono text-xs">{p.file}</code> has {p.errors.length === 1 ? "an error" : "errors"}: the
-            monitors below weren&apos;t applied and keep their last good settings; the rest were.
+            entries below weren&apos;t applied and keep their last good settings; the rest were.
           </>
         ) : (
           <>

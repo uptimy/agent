@@ -352,6 +352,15 @@ var migrations = []string{
 		WHERE e.monitor_id = results.monitor_id AND e.ts <= results.ts + results.latency_ms + 1000
 		ORDER BY e.ts DESC, e.id DESC LIMIT 1), '')
 	WHERE ts > CAST(strftime('%s', 'now') AS INTEGER) * 1000 - 86400000;`,
+
+	// 13: channels from the monitors file, which route to monitors by name.
+	`ALTER TABLE notifiers ADD COLUMN source TEXT NOT NULL DEFAULT 'ui';
+	CREATE TABLE notifier_monitor_names (
+		notifier_id INTEGER NOT NULL REFERENCES notifiers(id) ON DELETE CASCADE,
+		name TEXT NOT NULL,
+		PRIMARY KEY (notifier_id, name)
+	) WITHOUT ROWID;
+	CREATE INDEX notifier_monitor_names_name ON notifier_monitor_names(name);`,
 }
 
 // SnapshotTo writes a consistent copy of the database to path, which must

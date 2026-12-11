@@ -1,8 +1,9 @@
-# Healthchecks and heartbeats as code. Load with MONITORS_FILE=/path/to/file,
-# or put the YAML itself in MONITORS_YAML (handy on Railway and other PaaS).
-# Monitors are matched by name: edits here keep their history, and entries
-# removed from the file are deleted on the next start. Which monitors appear
-# on the status page, and where, is set in the status page editor.
+# Healthchecks, heartbeats and alert channels as code. Load with
+# MONITORS_FILE=/path/to/file, or put the YAML itself in MONITORS_YAML (handy
+# on Railway and other PaaS). Monitors and channels are matched by name:
+# edits here keep their history, and entries removed from the file are
+# deleted on the next start. Which monitors appear on the status page, and
+# where, is set in the status page editor.
 
 # Healthchecks: the agent checks a target on an interval.
 healthchecks:
@@ -85,3 +86,57 @@ heartbeats:
 
   - name: Queue worker
     every: 5m                        # or every so often
+
+# Alert channels. The UI shows them read-only, and you can still add others
+# there. Settings can read ${VAR} from the agent's environment when an alert
+# is sent, so webhook URLs, tokens and passwords stay in a Secret, out of
+# this file and the agent's database. A channel alerts for every monitor
+# unless `monitors` names some.
+channels:
+  - name: Ops on Slack
+    type: slack
+    url: ${SLACK_WEBHOOK_URL}
+    repeat_every: 30m                # remind while down and unacknowledged
+    alert_on_degraded: true          # also when a monitor is slow
+
+  - name: Discord
+    type: discord
+    url: ${DISCORD_WEBHOOK_URL}
+
+  - name: Teams
+    type: teams
+    url: ${TEAMS_WEBHOOK_URL}
+
+  - name: Telegram
+    type: telegram
+    bot_token: ${TELEGRAM_BOT_TOKEN}
+    chat_id: "-1001234567890"
+
+  - name: Phone
+    type: ntfy
+    url: https://ntfy.sh
+    topic: my-uptimy-alerts
+    token: ${NTFY_TOKEN}             # only for protected topics
+
+  - name: On-call
+    type: pagerduty
+    routing_key: ${PAGERDUTY_ROUTING_KEY}
+    monitors: [API health, Postgres]  # only these monitors page
+
+  - name: Email
+    type: email
+    smtp_host: smtp.example.com
+    smtp_port: 587
+    smtp_username: alerts@example.com
+    smtp_password: ${SMTP_PASSWORD}
+    smtp_from: alerts@example.com
+    smtp_to: ops@example.com, oncall@example.com
+
+  - name: Pushover
+    type: shoutrrr
+    url: ${PUSHOVER_URL}             # any Shoutrrr URL
+
+  - name: Incident tool
+    type: webhook
+    url: https://hooks.example.com/uptimy
+    enabled: false                   # kept, but sends nothing

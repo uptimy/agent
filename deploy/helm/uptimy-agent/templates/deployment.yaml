@@ -94,7 +94,7 @@ spec:
               value: {{ .Values.trustedProxies | quote }}
             - name: KUBERNETES_DISCOVERY
               value: {{ .Values.discovery.enabled | quote }}
-            {{- if or .Values.healthchecks .Values.heartbeats }}
+            {{- if or .Values.healthchecks .Values.heartbeats .Values.channels }}
             - name: MONITORS_FILE
               value: /config/monitors.yaml
             {{- end }}
@@ -121,7 +121,7 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
-            {{- if or .Values.healthchecks .Values.heartbeats }}
+            {{- if or .Values.healthchecks .Values.heartbeats .Values.channels }}
             - name: config
               mountPath: /config
               readOnly: true
@@ -142,7 +142,7 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
-        {{- if or .Values.healthchecks .Values.heartbeats }}
+        {{- if or .Values.healthchecks .Values.heartbeats .Values.channels }}
         - name: config
           configMap:
             name: {{ include "uptimy-agent.fullname" . }}

@@ -88,7 +88,16 @@ export function MonitorScope({
  * The alert channels for one monitor. Channels for every monitor are shown
  * as always on; the others can be ticked.
  */
-export function ChannelPicker({ ids, onChange }: { ids: number[]; onChange: (ids: number[]) => void }) {
+export function ChannelPicker({
+  ids,
+  name,
+  onChange,
+}: {
+  ids: number[];
+  /** The monitor's name: channels from the monitors file pick monitors by name. */
+  name: string;
+  onChange: (ids: number[]) => void;
+}) {
   const notifiers = useQuery({ queryKey: ["notifiers"], queryFn: api.notifiers });
   if (!notifiers.data) return null;
   return (
@@ -101,25 +110,29 @@ export function ChannelPicker({ ids, onChange }: { ids: number[]; onChange: (ids
       ) : (
         <div className="flex flex-col gap-1">
           {notifiers.data.map((n) => {
-            const checked = n.all_monitors || ids.includes(n.id);
+            const fixed = n.all_monitors || n.source === "file";
+            const checked = n.all_monitors || ids.includes(n.id) || n.monitor_names.includes(name.trim());
             return (
               <label
                 key={n.id}
                 className={cn(
                   "flex items-center gap-2 text-sm",
-                  n.all_monitors ? "cursor-default" : "cursor-pointer",
+                  fixed ? "cursor-default" : "cursor-pointer",
                   !n.enabled && "opacity-60",
                 )}
               >
                 <input
                   type="checkbox"
                   checked={checked}
-                  disabled={n.all_monitors}
+                  disabled={fixed}
                   onChange={() => onChange(ids.includes(n.id) ? ids.filter((i) => i !== n.id) : [...ids, n.id])}
                   className="accent-primary"
                 />
                 <span>{n.name}</span>
                 {n.all_monitors && <span className="text-xs text-muted-foreground">· every monitor</span>}
+                {n.source === "file" && (
+                  <span className="text-xs text-muted-foreground">· set in the monitors file</span>
+                )}
                 {!n.enabled && <span className="text-xs text-muted-foreground">· disabled</span>}
               </label>
             );

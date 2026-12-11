@@ -1,4 +1,4 @@
-{{- if or .Values.healthchecks .Values.heartbeats }}
+{{- if or .Values.healthchecks .Values.heartbeats .Values.channels }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -6,5 +6,5 @@ metadata:
   labels: {{- include "uptimy-agent.labels" . | nindent 4 }}
 data:
   monitors.yaml: |
-    {{- dict "healthchecks" .Values.healthchecks "heartbeats" .Values.heartbeats | toYaml | nindent 4 }}
+    {{- dict "healthchecks" .Values.healthchecks "heartbeats" .Values.heartbeats "channels" .Values.channels | toYaml | nindent 4 }}
 {{- end }}

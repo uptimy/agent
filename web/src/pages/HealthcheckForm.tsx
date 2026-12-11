@@ -169,7 +169,11 @@ function HealthcheckFormBody({ editing, initial }: { editing: number | null; ini
         </Field>
       </div>
 
-      <ChannelPicker ids={form.notifier_ids ?? []} onChange={(ids) => setForm((f) => ({ ...f, notifier_ids: ids }))} />
+      <ChannelPicker
+        ids={form.notifier_ids ?? []}
+        name={form.name}
+        onChange={(ids) => setForm((f) => ({ ...f, notifier_ids: ids }))}
+      />
     </FormShell>
   );
 }

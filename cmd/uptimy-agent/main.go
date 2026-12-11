@@ -228,7 +228,8 @@ func syncMonitorsFile(ctx context.Context, cfg config.Config, st *store.Store, l
 		return nil, fmt.Errorf("sync monitors file: %w", err)
 	}
 	if len(res.Problems) == 0 {
-		log.Info("monitors file applied", "created", res.Created, "updated", res.Updated, "deleted", res.Deleted)
+		log.Info("monitors file applied", "created", res.Created, "updated", res.Updated, "deleted", res.Deleted,
+			"channels_created", res.Channels.Created, "channels_updated", res.Channels.Updated, "channels_deleted", res.Channels.Deleted)
 		return nil, nil
 	}
 	p := &filesync.Problem{File: name, Applied: !res.Held}
@@ -238,8 +239,10 @@ func syncMonitorsFile(ctx context.Context, cfg config.Config, st *store.Store, l
 	if res.Held {
 		log.Error("the monitors file has an error and wasn't applied; keeping the monitors it set before", "file", name, "err", errors.Join(res.Problems...))
 	} else {
-		log.Error("the monitors file has invalid monitors; they were skipped, the rest applied", "file", name,
-			"created", res.Created, "updated", res.Updated, "deleted", res.Deleted, "err", errors.Join(res.Problems...))
+		log.Error("the monitors file has invalid entries; they were skipped, the rest applied", "file", name,
+			"created", res.Created, "updated", res.Updated, "deleted", res.Deleted,
+			"channels_created", res.Channels.Created, "channels_updated", res.Channels.Updated, "channels_deleted", res.Channels.Deleted,
+			"err", errors.Join(res.Problems...))
 	}
 	return p, nil
 }

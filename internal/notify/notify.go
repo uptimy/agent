@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -41,7 +43,22 @@ type Notifier struct {
 	// AlertOnDegraded: the channel also hears when a monitor becomes
 	// degraded and when it's back to normal (Alert.Slowness).
 	AlertOnDegraded bool `json:"alert_on_degraded"`
+
+	// Source is where the channel is defined: SourceUI, or SourceFile for
+	// one from the monitors file, which the UI can't change.
+	Source string `json:"source"`
+	// MonitorNames limits a file channel to the monitors with these names,
+	// matched when alerting, so monitors discovered or created later are
+	// covered too. File channels route by name and UI channels by
+	// MonitorIDs; AllMonitors is set when neither limits it.
+	MonitorNames []string `json:"monitor_names"`
 }
+
+// Where a channel is defined.
+const (
+	SourceUI   = "ui"
+	SourceFile = "file"
+)
 
 // Reminder intervals: at least every 5 minutes, at most once a day.
 const (
@@ -50,27 +67,28 @@ const (
 )
 
 // Config holds channel settings: one flat set of keys shared by all
-// channels; each Channel declares the keys it uses.
+// channels; each Channel declares the keys it uses. The monitors file uses
+// the same keys.
 type Config struct {
-	URL      string `json:"url,omitempty"`       // webhook, slack, discord, teams; ntfy's server
-	BotToken string `json:"bot_token,omitempty"` // telegram
-	ChatID   string `json:"chat_id,omitempty"`   // telegram
+	URL      string `json:"url,omitempty" yaml:"url"`             // webhook, slack, discord, teams; ntfy's server
+	BotToken string `json:"bot_token,omitempty" yaml:"bot_token"` // telegram
+	ChatID   string `json:"chat_id,omitempty" yaml:"chat_id"`     // telegram
 
 	// ntfy
-	Topic string `json:"topic,omitempty"`
-	Token string `json:"token,omitempty"` // access token, for protected topics
+	Topic string `json:"topic,omitempty" yaml:"topic"`
+	Token string `json:"token,omitempty" yaml:"token"` // access token, for protected topics
 
 	// PagerDuty
-	RoutingKey string `json:"routing_key,omitempty"` // an Events API v2 integration key
+	RoutingKey string `json:"routing_key,omitempty" yaml:"routing_key"` // an Events API v2 integration key
 
 	// Email
-	SMTPHost     string `json:"smtp_host,omitempty"`
-	SMTPPort     int    `json:"smtp_port,omitempty"`
-	SMTPSecurity string `json:"smtp_security,omitempty"` // starttls (default), tls or none
-	SMTPUsername string `json:"smtp_username,omitempty"`
-	SMTPPassword string `json:"smtp_password,omitempty"`
-	SMTPFrom     string `json:"smtp_from,omitempty"`
-	SMTPTo       string `json:"smtp_to,omitempty"` // comma-separated
+	SMTPHost     string `json:"smtp_host,omitempty" yaml:"smtp_host"`
+	SMTPPort     int    `json:"smtp_port,omitempty" yaml:"smtp_port"`
+	SMTPSecurity string `json:"smtp_security,omitempty" yaml:"smtp_security"` // starttls (default), tls or none
+	SMTPUsername string `json:"smtp_username,omitempty" yaml:"smtp_username"`
+	SMTPPassword string `json:"smtp_password,omitempty" yaml:"smtp_password"`
+	SMTPFrom     string `json:"smtp_from,omitempty" yaml:"smtp_from"`
+	SMTPTo       string `json:"smtp_to,omitempty" yaml:"smtp_to"` // comma-separated
 }
 
 // Normalize validates the notifier.
@@ -78,6 +96,22 @@ func (n *Notifier) Normalize() error {
 	n.Name = strings.TrimSpace(n.Name)
 	if n.Name == "" {
 		return errors.New("name is required")
+	}
+	if n.Source == "" {
+		n.Source = SourceUI
+	}
+	if n.Source == SourceFile {
+		names := []string{}
+		for _, name := range n.MonitorNames {
+			if name = strings.TrimSpace(name); name != "" {
+				names = append(names, name)
+			}
+		}
+		slices.Sort(names)
+		n.MonitorNames, n.MonitorIDs = slices.Compact(names), nil
+		n.AllMonitors = len(n.MonitorNames) == 0
+	} else {
+		n.MonitorNames = []string{}
 	}
 	if n.AllMonitors || n.MonitorIDs == nil {
 		n.MonitorIDs = []int64{}
@@ -100,7 +134,125 @@ func (n *Notifier) Normalize() error {
 	if n.RepeatSeconds != 0 && (n.RepeatSeconds < MinRepeat || n.RepeatSeconds > MaxRepeat) {
 		return errors.New("reminders can repeat from every 5 minutes to once a day")
 	}
-	return ch.Validate(&n.Config)
+	refs := n.EnvRefs()
+	if len(refs) == 0 {
+		return ch.Validate(&n.Config)
+	}
+	// Settings with ${VAR}s are checked once the variables are filled in.
+	// One that isn't set fails each delivery with a clear message rather
+	// than the whole channel (`uptimy-agent validate` warns about it), so
+	// the settings can't be checked yet, only given their defaults.
+	resolved, err := n.Config.expand()
+	if err != nil {
+		resolved = n.Config
+		_ = ch.Validate(&resolved)
+		n.Config, err = n.Config.keepRefs(resolved)
+		return err
+	}
+	if err := ch.Validate(&resolved); err != nil {
+		return fmt.Errorf("with %s filled in: %w", strings.Join(refs, ", "), err)
+	}
+	// Keep the defaults and clean-ups Validate made to the other settings.
+	n.Config, err = n.Config.keepRefs(resolved)
+	return err
+}
+
+var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+
+// EnvRefs returns the environment variables a file channel's settings
+// reference, in order. A UI channel's settings are taken as written.
+func (n Notifier) EnvRefs() []string {
+	if n.Source != SourceFile {
+		return nil
+	}
+	var names []string
+	for _, v := range n.Config.strings() {
+		for _, ref := range envRef.FindAllStringSubmatch(v, -1) {
+			if !slices.Contains(names, ref[1]) {
+				names = append(names, ref[1])
+			}
+		}
+	}
+	return names
+}
+
+// ResolvedConfig returns the settings to send with: a file channel's ${VAR}s
+// filled in from the environment, which is how secrets stay out of the
+// database and its snapshots.
+func (n Notifier) ResolvedConfig() (Config, error) {
+	if n.Source != SourceFile {
+		return n.Config, nil
+	}
+	return n.Config.expand()
+}
+
+// fields returns the settings as a JSON object, to go over them by key.
+func (c Config) fields() map[string]any {
+	raw, _ := json.Marshal(c)
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	return m
+}
+
+func configFrom(m map[string]any) (Config, error) {
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return Config{}, err
+	}
+	var c Config
+	return c, json.Unmarshal(raw, &c)
+}
+
+// Keys returns the settings that are set, by key.
+func (c Config) Keys() []string {
+	keys := []string{}
+	for k := range c.fields() {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// strings returns the text settings, by key.
+func (c Config) strings() map[string]string {
+	out := map[string]string{}
+	for k, v := range c.fields() {
+		if s, ok := v.(string); ok {
+			out[k] = s
+		}
+	}
+	return out
+}
+
+// expand fills in ${VAR}s. The error names the variables, never values.
+func (c Config) expand() (Config, error) {
+	m := c.fields()
+	var err error
+	for k, v := range c.strings() {
+		m[k] = envRef.ReplaceAllStringFunc(v, func(ref string) string {
+			name := envRef.FindStringSubmatch(ref)[1]
+			val, ok := os.LookupEnv(name)
+			if !ok {
+				err = errors.Join(err, fmt.Errorf("environment variable %s is not set", name))
+			}
+			return val
+		})
+	}
+	if err != nil {
+		return Config{}, err
+	}
+	return configFrom(m)
+}
+
+// keepRefs returns resolved with the settings that hold ${VAR}s as written.
+func (c Config) keepRefs(resolved Config) (Config, error) {
+	m := resolved.fields()
+	for k, v := range c.strings() {
+		if envRef.MatchString(v) {
+			m[k] = v
+		}
+	}
+	return configFrom(m)
 }
 
 func (c Config) onlyKeys(keys []string) (Config, error) {
@@ -260,7 +412,11 @@ func (s *Sender) Send(ctx context.Context, n Notifier, a Alert) error {
 	if !ok {
 		return Permanent(fmt.Errorf("unsupported notifier type %q", n.Type))
 	}
-	return ch.Send(ctx, s, n.Config, a)
+	cfg, err := n.ResolvedConfig()
+	if err != nil {
+		return Permanent(err)
+	}
+	return ch.Send(ctx, s, cfg, a)
 }
 
 // PostJSON sends body as JSON to endpoint; for channels that call a webhook.
