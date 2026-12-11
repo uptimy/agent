@@ -2,7 +2,7 @@
 
 ## Routing
 
-A channel alerts for every monitor (the default, including monitors added later) or only for the monitors you choose. Set it on the channel under **Notifications**, or tick channels under **Alerts** when editing a monitor.
+A channel alerts for every monitor (the default, including monitors added later) or only for the monitors you choose. Set it on the channel under **Notifications**, or tick channels under **Alerts** when editing a monitor. Channels can also be set in the monitors file, with secrets read from the environment; see [Alert channels](configuration.md#alert-channels).
 
 ## Delivery
 

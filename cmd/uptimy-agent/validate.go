@@ -11,7 +11,8 @@ import (
 	"github.com/uptimy/agent/internal/monitor"
 )
 
-// validate checks a monitors file without starting the agent, for CI:
+// validate checks a monitors file (monitors and alert channels) without
+// starting the agent, for CI:
 //
 //	uptimy-agent validate monitors.yaml
 //	uptimy-agent validate --strict-env --format json monitors.yaml
@@ -23,7 +24,7 @@ import (
 func validate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	strictEnv := fs.Bool("strict-env", false, "fail when a ${VAR} a monitor uses isn't set (by default a warning, since CI rarely has the secrets)")
+	strictEnv := fs.Bool("strict-env", false, "fail when a ${VAR} a monitor or channel uses isn't set (by default a warning, since CI rarely has the secrets)")
 	format := fs.String("format", "text", "text or json")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: uptimy-agent validate [--strict-env] [--format text|json] [file | -]")
@@ -42,7 +43,7 @@ func validate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	monitors, problems := filesync.Check(data)
+	monitors, channels, problems := filesync.Check(data)
 	report := validationReport{File: name, Errors: []string{}, Warnings: []string{}}
 	for _, p := range problems {
 		report.Errors = append(report.Errors, p.Error())
@@ -72,6 +73,29 @@ func validate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			report.Heartbeats++
 		}
 	}
+	names := map[string]bool{}
+	for _, d := range monitors {
+		names[d.Name] = true
+	}
+	for _, n := range channels {
+		report.Channels++
+		var envProblems []string
+		for _, v := range n.EnvRefs() {
+			if _, ok := os.LookupEnv(v); !ok {
+				envProblems = append(envProblems, fmt.Sprintf("channel %s: environment variable %s isn't set here; the agent needs it", n.Name, v))
+			}
+		}
+		if *strictEnv {
+			report.Errors = append(report.Errors, envProblems...)
+		} else {
+			report.Warnings = append(report.Warnings, envProblems...)
+		}
+		for _, name := range n.MonitorNames {
+			if !names[name] {
+				report.Warnings = append(report.Warnings, fmt.Sprintf("channel %s: no monitor in this file is named %q; it alerts for it only if the agent has one by that name (from the UI or Kubernetes)", n.Name, name))
+			}
+		}
+	}
 	report.Valid = len(report.Errors) == 0
 
 	if *format == "json" {
@@ -86,7 +110,7 @@ func validate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "error:", e)
 		}
 		if report.Valid {
-			fmt.Fprintf(stdout, "%s: %d healthchecks and %d heartbeats, valid\n", name, report.Healthchecks, report.Heartbeats)
+			fmt.Fprintf(stdout, "%s: %d healthchecks, %d heartbeats and %d channels, valid\n", name, report.Healthchecks, report.Heartbeats, report.Channels)
 		} else {
 			fmt.Fprintf(stderr, "%s: %d %s\n", name, len(report.Errors), plural(len(report.Errors), "problem", "problems"))
 		}
@@ -102,6 +126,7 @@ type validationReport struct {
 	Valid        bool     `json:"valid"`
 	Healthchecks int      `json:"healthchecks"`
 	Heartbeats   int      `json:"heartbeats"`
+	Channels     int      `json:"channels"`
 	Errors       []string `json:"errors"`
 	Warnings     []string `json:"warnings"`
 }

@@ -1,4 +1,5 @@
-{{- if or .Values.healthchecks .Values.heartbeats }}
+# Always rendered, also empty: the agent then removes what an earlier
+# release's values put in it (a file that's gone isn't applied at all).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -6,5 +7,4 @@ metadata:
   labels: {{- include "uptimy-agent.labels" . | nindent 4 }}
 data:
   monitors.yaml: |
-    {{- dict "healthchecks" .Values.healthchecks "heartbeats" .Values.heartbeats | toYaml | nindent 4 }}
-{{- end }}
+    {{- dict "healthchecks" .Values.healthchecks "heartbeats" .Values.heartbeats "channels" .Values.channels | toYaml | nindent 4 }}

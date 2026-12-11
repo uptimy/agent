@@ -11,7 +11,13 @@ import (
 	"github.com/uptimy/agent/internal/notify"
 )
 
-const notifierColumns = "id, name, type, enabled, config, created_at, all_monitors, repeat_seconds, alert_on_degraded"
+const notifierColumns = "id, name, type, enabled, config, created_at, all_monitors, repeat_seconds, alert_on_degraded, source"
+
+// routesTo is the condition for a notifier alerting for the monitor ?1:
+// every monitor, the monitor's ID (UI channels) or its name (file channels).
+const routesTo = `(all_monitors = 1
+	OR id IN (SELECT notifier_id FROM notifier_monitors WHERE monitor_id = ?1)
+	OR id IN (SELECT nn.notifier_id FROM notifier_monitor_names nn JOIN monitors m ON m.name = nn.name WHERE m.id = ?1))`
 
 func scanNotifier(row scanner) (notify.Notifier, error) {
 	var (
@@ -19,11 +25,11 @@ func scanNotifier(row scanner) (notify.Notifier, error) {
 		cfg     string
 		created int64
 	)
-	if err := row.Scan(&n.ID, &n.Name, &n.Type, &n.Enabled, &cfg, &created, &n.AllMonitors, &n.RepeatSeconds, &n.AlertOnDegraded); err != nil {
+	if err := row.Scan(&n.ID, &n.Name, &n.Type, &n.Enabled, &cfg, &created, &n.AllMonitors, &n.RepeatSeconds, &n.AlertOnDegraded, &n.Source); err != nil {
 		return n, err
 	}
 	n.CreatedAt = fromMillis(created)
-	n.MonitorIDs = []int64{}
+	n.MonitorIDs, n.MonitorNames = []int64{}, []string{}
 	return n, json.Unmarshal([]byte(cfg), &n.Config)
 }
 
@@ -67,6 +73,26 @@ func (s *Store) attachMonitorIDs(ctx context.Context, ns []notify.Notifier) erro
 			n.MonitorIDs = append(n.MonitorIDs, mid)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows, err = s.db.QueryContext(ctx, "SELECT notifier_id, name FROM notifier_monitor_names ORDER BY name")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			nid  int64
+			name string
+		)
+		if err := rows.Scan(&nid, &name); err != nil {
+			return err
+		}
+		if n := byID[nid]; n != nil {
+			n.MonitorNames = append(n.MonitorNames, name)
+		}
+	}
 	return rows.Err()
 }
 
@@ -77,8 +103,7 @@ func (s *Store) ListNotifiers(ctx context.Context) ([]notify.Notifier, error) {
 
 // NotifiersFor returns the enabled notifiers that alert for a monitor.
 func (s *Store) NotifiersFor(ctx context.Context, monitorID int64) ([]notify.Notifier, error) {
-	return s.queryNotifiers(ctx, `WHERE enabled = 1 AND (all_monitors = 1 OR id IN
-		(SELECT notifier_id FROM notifier_monitors WHERE monitor_id = ?))`, monitorID)
+	return s.queryNotifiers(ctx, `WHERE enabled = 1 AND `+routesTo, monitorID)
 }
 
 // GetNotifier returns one notifier.
@@ -101,8 +126,8 @@ func (s *Store) CreateNotifier(ctx context.Context, n notify.Notifier) (notify.N
 	}
 	n.CreatedAt = time.Now().UTC().Truncate(time.Millisecond)
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, "INSERT INTO notifiers (name, type, enabled, config, created_at, all_monitors, repeat_seconds, alert_on_degraded) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-			n.Name, n.Type, n.Enabled, string(cfg), n.CreatedAt.UnixMilli(), n.AllMonitors, n.RepeatSeconds, n.AlertOnDegraded)
+		res, err := tx.ExecContext(ctx, "INSERT INTO notifiers (name, type, enabled, config, created_at, all_monitors, repeat_seconds, alert_on_degraded, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			n.Name, n.Type, n.Enabled, string(cfg), n.CreatedAt.UnixMilli(), n.AllMonitors, n.RepeatSeconds, n.AlertOnDegraded, n.Source)
 		if err != nil {
 			return err
 		}
@@ -143,6 +168,14 @@ func (s *Store) UpdateNotifier(ctx context.Context, n notify.Notifier) (notify.N
 func setNotifierMonitors(ctx context.Context, tx *sql.Tx, n notify.Notifier) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM notifier_monitors WHERE notifier_id = ?", n.ID); err != nil {
 		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM notifier_monitor_names WHERE notifier_id = ?", n.ID); err != nil {
+		return err
+	}
+	for _, name := range n.MonitorNames {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notifier_monitor_names (notifier_id, name) VALUES (?, ?)", n.ID, name); err != nil {
+			return err
+		}
 	}
 	if n.AllMonitors {
 		return nil
@@ -208,7 +241,7 @@ func (s *Store) SetMonitorNotifiers(ctx context.Context, monitorID int64, notifi
 		}
 		for _, nid := range notifierIDs {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO notifier_monitors (notifier_id, monitor_id)
-				SELECT id, ? FROM notifiers WHERE id = ? AND all_monitors = 0`, monitorID, nid); err != nil {
+				SELECT id, ? FROM notifiers WHERE id = ? AND all_monitors = 0 AND source = 'ui'`, monitorID, nid); err != nil {
 				return unknownMonitor(err)
 			}
 		}

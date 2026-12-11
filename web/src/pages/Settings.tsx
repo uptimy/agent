@@ -50,7 +50,7 @@ export function Settings() {
                       ? "Not configured"
                       : i.monitors_file_error
                         ? i.monitors_file_error.applied
-                          ? "Loaded, some monitors skipped (see the notice above)"
+                          ? "Loaded, some entries skipped (see the notice above)"
                           : "Not applied: it has an error (see the notice above)"
                         : "Loaded"
                   }

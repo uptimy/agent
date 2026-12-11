@@ -41,8 +41,7 @@ func (s *Store) InsertEventAlert(ctx context.Context, e monitor.Event, alerts []
 			if a.Slowness() {
 				onlyDegraded = " AND alert_on_degraded = 1"
 			}
-			notifierIDs, err := queryIDs(ctx, tx, `SELECT id FROM notifiers WHERE enabled = 1`+onlyDegraded+` AND (all_monitors = 1 OR id IN
-				(SELECT notifier_id FROM notifier_monitors WHERE monitor_id = ?)) ORDER BY id`, e.MonitorID)
+			notifierIDs, err := queryIDs(ctx, tx, `SELECT id FROM notifiers WHERE enabled = 1`+onlyDegraded+` AND `+routesTo+` ORDER BY id`, e.MonitorID)
 			if err != nil {
 				return err
 			}
@@ -189,7 +188,7 @@ type Outgoing struct {
 // or held.
 func (s *Store) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]Outgoing, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT d.alert_id, a.type, d.notifier_id, d.attempts, d.next_at, d.expires_at, d.detail,
-			a.monitor_id, a.payload, n.name, n.type, n.enabled, n.config,
+			a.monitor_id, a.payload, n.name, n.type, n.enabled, n.config, n.source,
 			-- For a recovery: alerts about the outage on this channel, none of which got through.
 			CASE WHEN a.status = 'up' THEN (SELECT COUNT(*) > 0 AND SUM(d2.state = 'sent') = 0
 				FROM alert_deliveries d2 JOIN alerts a2 ON a2.id = d2.alert_id
@@ -218,7 +217,7 @@ func (s *Store) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]
 			unheard           sql.NullBool
 		)
 		if err := rows.Scan(&o.Delivery.AlertID, &o.Delivery.AlertType, &o.Delivery.NotifierID, &o.Delivery.Attempts, &nextAt, &expiresAt, &o.Delivery.Detail,
-			&o.MonitorID, &payload, &o.Notifier.Name, &o.Notifier.Type, &o.Notifier.Enabled, &cfg, &unheard); err != nil {
+			&o.MonitorID, &payload, &o.Notifier.Name, &o.Notifier.Type, &o.Notifier.Enabled, &cfg, &o.Notifier.Source, &unheard); err != nil {
 			return nil, err
 		}
 		o.Delivery.State = notify.DeliveryPending

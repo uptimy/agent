@@ -272,9 +272,13 @@ export interface Notifier {
   enabled: boolean;
   config: Record<string, ConfigValue>;
   created_at: string;
-  // Alerts for every monitor, or only those in monitor_ids.
+  // Alerts for every monitor, or only those in monitor_ids (UI channels)
+  // or monitor_names (channels from the monitors file).
   all_monitors: boolean;
   monitor_ids: number[];
+  monitor_names: string[];
+  /** "file": set in the monitors file, and changed there, not in the UI. */
+  source: "ui" | "file";
   /** Remind this often while a monitor stays down and nobody acknowledged it; 0 is off. */
   repeat_seconds: number;
   /** Also alert when a monitor becomes degraded (slow, some replicas ready) and when it's back to normal. */
@@ -282,7 +286,7 @@ export interface Notifier {
   health: ChannelHealth;
 }
 
-export type NotifierInput = Omit<Notifier, "id" | "created_at" | "health">;
+export type NotifierInput = Omit<Notifier, "id" | "created_at" | "health" | "source" | "monitor_names">;
 
 // ── Incidents ─────────────────────────────────────────────────────────────
 

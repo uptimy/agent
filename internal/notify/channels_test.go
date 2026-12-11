@@ -162,6 +162,34 @@ func TestEmail(t *testing.T) {
 		t.Fatalf("plain server with starttls: %v", err)
 	}
 
+	// Written in capitals: still STARTTLS.
+	n.Config.SMTPSecurity = "STARTTLS"
+	if err := n.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if err := testSender().Send(context.Background(), n, downAlert); err == nil || !strings.Contains(err.Error(), "STARTTLS") {
+		t.Fatalf("plain server with STARTTLS: %v", err)
+	}
+
+	// The same from a file channel's ${VAR}, written in capitals or left
+	// empty: still STARTTLS, and the message never reaches the server.
+	for _, sec := range []string{"STARTTLS", " starttls ", ""} {
+		t.Setenv("TEST_SMTP_SECURITY", sec)
+		f := n
+		f.Source, f.Config.SMTPSecurity = SourceFile, "${TEST_SMTP_SECURITY}"
+		if err := f.Normalize(); err != nil {
+			t.Fatal(err)
+		}
+		if err := testSender().Send(context.Background(), f, downAlert); err == nil || !strings.Contains(err.Error(), "STARTTLS") {
+			t.Fatalf("%q from a variable: %v", sec, err)
+		}
+	}
+	select {
+	case m := <-smtpSrv.got:
+		t.Fatalf("a message reached the plain server: %+v", m)
+	default:
+	}
+
 	for name, cfg := range map[string]Config{
 		"no host":     {SMTPFrom: "a@example.com", SMTPTo: "b@example.com"},
 		"bad from":    {SMTPHost: "smtp.example.com", SMTPFrom: "nobody", SMTPTo: "b@example.com"},

@@ -129,7 +129,7 @@ Domain packages own the types and `internal/store` persists them; users, which o
 Environment variables don't hold data. They set how the process runs (`PORT`, `DATA_DIR`, `RETENTION_DAYS`, ...) and two things that suit config better than a database:
 
 - `ADMIN_PASSWORD` creates the first admin and resets that admin's password on every start (the recovery path). The UI won't change a password the environment sets.
-- `MONITORS_FILE` / `MONITORS_YAML` declare monitors. They're synced into the database on start, matched by name, and read-only in the UI. A file that doesn't parse is held back whole and invalid monitors are skipped (`filesync.Apply`); the problem goes to the log and `/api/info`, never stops the agent.
+- `MONITORS_FILE` / `MONITORS_YAML` declare monitors and alert channels. They're synced into the database on start, matched by name, and read-only in the UI. File channels (`notifiers.source = 'file'`) route by monitor name (`notifier_monitor_names`, joined when an alert is queued) and keep `${VAR}`s as written; `notify.Sender` fills them in for each send. A file that doesn't parse is held back whole and invalid monitors are skipped (`filesync.Apply`); the problem goes to the log and `/api/info`, never stops the agent.
 
 ### History over time
 

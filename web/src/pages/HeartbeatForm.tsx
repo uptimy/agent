@@ -266,7 +266,7 @@ function HeartbeatFormBody({ editing, initial }: { editing: number | null; initi
         />
       </Field>
 
-      <ChannelPicker ids={form.notifierIDs} onChange={(ids) => set("notifierIDs", ids)} />
+      <ChannelPicker ids={form.notifierIDs} name={form.name} onChange={(ids) => set("notifierIDs", ids)} />
     </FormShell>
   );
 }

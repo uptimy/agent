@@ -42,7 +42,7 @@ All annotations (`port`, `type`, `scheme`, `expected-status`, `keyword`, and `gr
 
 ## Monitors in values
 
-Same schema as [`examples/monitors.yaml`](https://github.com/uptimy/agent/blob/main/examples/monitors.yaml). Monitors defined here are read-only in the UI, and changing them is a `helm upgrade`.
+Same schema as [`examples/monitors.yaml`](https://github.com/uptimy/agent/blob/main/examples/monitors.yaml). Monitors and alert channels defined here are read-only in the UI, and changing or removing them is a `helm upgrade`.
 
 ```yaml
 healthchecks:
@@ -61,12 +61,21 @@ heartbeats:
     cron: "0 3 * * *"
     timezone: Europe/Berlin
     grace: 30m
+channels:
+  - name: Ops on Slack
+    type: slack
+    url: ${SLACK_WEBHOOK_URL}
+    repeat_every: 30m
 
-# ${PG_PASSWORD} comes from a Secret, so it never lands in the ConfigMap.
+# ${PG_PASSWORD} and ${SLACK_WEBHOOK_URL} come from Secrets, so they never
+# land in the ConfigMap or the agent's database.
 extraEnv:
   - name: PG_PASSWORD
     valueFrom:
       secretKeyRef: { name: postgres-monitor, key: password }
+  - name: SLACK_WEBHOOK_URL
+    valueFrom:
+      secretKeyRef: { name: alerting, key: slack-webhook-url }
 ```
 
 ## Public status page
@@ -96,7 +105,7 @@ ingress:
 | `adminPassword` | `""` | Password for `admin`; empty prints a random one to the log |
 | `existingSecret` | `""` | Secret with key `ADMIN_PASSWORD` instead of `adminPassword` |
 | `agentName` | release name | How the agent is labeled in Uptimy |
-| `healthchecks` / `heartbeats` | `[]` | Monitors defined in values |
+| `healthchecks` / `heartbeats` / `channels` | `[]` | Monitors and alert channels defined in values |
 | `retentionDays` | `30` | How long every check result and heartbeat run is kept |
 | `historyDays` | `400` | How long daily history (uptime and response times per day) is kept; at least 90 |
 | `snapshots.enabled` | `false` | Take snapshots of the database into `/data/snapshots` |

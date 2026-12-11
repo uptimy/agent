@@ -12,6 +12,7 @@ import (
 
 	"github.com/uptimy/agent/internal/kuma"
 	"github.com/uptimy/agent/internal/monitor"
+	"github.com/uptimy/agent/internal/notify"
 	"github.com/uptimy/agent/internal/statuspage"
 	"github.com/uptimy/agent/internal/store"
 )
@@ -125,7 +126,8 @@ func (s *Server) applyKumaImport(w http.ResponseWriter, r *http.Request) {
 
 	for _, kn := range in.Notifiers {
 		n := kn.Notifier
-		n.ID, n.MonitorIDs = 0, []int64{}
+		// An imported channel is the UI's, whatever the request says.
+		n.ID, n.MonitorIDs, n.Source, n.MonitorNames = 0, []int64{}, notify.SourceUI, nil
 		for _, kid := range kn.KumaMonitorIDs {
 			if id, ok := ids[kid]; ok {
 				n.MonitorIDs = append(n.MonitorIDs, id)

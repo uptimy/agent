@@ -1,6 +1,6 @@
-// Package filesync loads healthchecks and heartbeats from YAML, so they can
-// be managed in Git (a ConfigMap, a mounted file, or an env var on a PaaS).
-// See examples/monitors.yaml for the format.
+// Package filesync loads healthchecks, heartbeats and alert channels from
+// YAML, so they can be managed in Git (a ConfigMap, a mounted file, or an
+// env var on a PaaS). See examples/monitors.yaml for the format.
 package filesync
 
 import (
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,8 @@ import (
 
 	"github.com/uptimy/agent/internal/managed"
 	"github.com/uptimy/agent/internal/monitor"
+	"github.com/uptimy/agent/internal/notify"
+	"github.com/uptimy/agent/internal/schema"
 	"github.com/uptimy/agent/internal/store"
 )
 
@@ -24,6 +27,7 @@ import (
 type File struct {
 	Healthchecks []HealthcheckEntry `yaml:"healthchecks"`
 	Heartbeats   []HeartbeatEntry   `yaml:"heartbeats"`
+	Channels     []ChannelEntry     `yaml:"channels"`
 }
 
 // common holds what both kinds share. Whether a monitor is on the status
@@ -57,12 +61,56 @@ type HeartbeatEntry struct {
 	Token string `yaml:"token"`
 }
 
+// ChannelEntry is an alert channel in YAML. Its settings are the channel
+// type's (url, bot_token, smtp_host, …), and text settings can read
+// ${VAR}s from the agent's environment, so secrets stay out of the file.
+type ChannelEntry struct {
+	Name    string `yaml:"name"`
+	Type    string `yaml:"type"`
+	Enabled *bool  `yaml:"enabled"` // default true
+	// Monitors limits the channel to the monitors with these names; without
+	// it, the channel alerts for every monitor.
+	Monitors        []string      `yaml:"monitors"`
+	RepeatEvery     string        `yaml:"repeat_every"` // e.g. 30m
+	AlertOnDegraded bool          `yaml:"alert_on_degraded"`
+	Settings        notify.Config `yaml:",inline"`
+}
+
+func (e ChannelEntry) notifier() (notify.Notifier, error) {
+	n := notify.Notifier{
+		Name: e.Name, Type: e.Type, Enabled: e.Enabled == nil || *e.Enabled, Config: e.Settings,
+		MonitorNames: e.Monitors, AlertOnDegraded: e.AlertOnDegraded, Source: notify.SourceFile,
+	}
+	ch, ok := notify.Lookup(e.Type)
+	if !ok {
+		types := []string{}
+		for _, c := range notify.Channels() {
+			types = append(types, c.Type)
+		}
+		return n, fmt.Errorf("type %q isn't a channel type; use one of %s", e.Type, strings.Join(types, ", "))
+	}
+	// Normalize would drop them quietly; in a file they're likely typos.
+	for _, k := range e.Settings.Keys() {
+		if !slices.Contains(schema.Keys(ch.Fields), k) {
+			return n, fmt.Errorf("%s has no setting %s", ch.Label, k)
+		}
+	}
+	var err error
+	if n.RepeatSeconds, err = seconds(e.RepeatEvery); err != nil {
+		return n, fmt.Errorf("repeat_every: %w", err)
+	}
+	if n.RepeatSeconds != 0 && !ch.Reminders {
+		return n, fmt.Errorf("%s doesn't get reminders; remove repeat_every", ch.Label)
+	}
+	return n, n.Normalize()
+}
+
 // Desired is a monitor as the file describes it.
 type Desired = managed.Desired
 
 // Parse decodes and validates YAML.
 func Parse(data []byte) ([]Desired, error) {
-	out, problems := Check(data)
+	out, _, problems := Check(data)
 	if len(problems) > 0 {
 		return nil, problems[0]
 	}
@@ -71,19 +119,21 @@ func Parse(data []byte) ([]Desired, error) {
 
 // Check decodes and validates YAML like Parse, but reports every problem,
 // for `uptimy-agent validate`. The monitors are those without problems.
-func Check(data []byte) ([]Desired, []error) {
+func Check(data []byte) ([]Desired, []notify.Notifier, []error) {
 	c := check(data)
-	return c.desired, c.problems
+	return c.desired, c.channels, c.problems
 }
 
 // checked is a decoded and validated file.
 type checked struct {
 	desired  []Desired
+	channels []notify.Notifier
 	problems []error
-	// invalid are the names of the monitors with problems.
-	invalid []string
-	// whole: the problems are the file's, not single monitors': YAML that
-	// doesn't decode, or two monitors with one name.
+	// invalid are the names of the monitors with problems, and
+	// invalidChannels the channels'.
+	invalid, invalidChannels []string
+	// whole: the problems are the file's, not single entries': YAML that
+	// doesn't decode, or two monitors or channels with one name.
 	whole bool
 }
 
@@ -113,6 +163,24 @@ func check(data []byte) checked {
 			continue
 		}
 		c.desired = append(c.desired, Desired{Monitor: m, GeneratedToken: e.Token == ""})
+	}
+	for i, e := range f.Channels {
+		n, err := e.notifier()
+		if err != nil {
+			c.problems = append(c.problems, fmt.Errorf("channel %d (%s): %w", i+1, e.Name, err))
+			c.invalidChannels = append(c.invalidChannels, strings.TrimSpace(e.Name))
+			continue
+		}
+		c.channels = append(c.channels, n)
+	}
+	channelNames := map[string]bool{}
+	for _, e := range f.Channels {
+		name := strings.TrimSpace(e.Name)
+		if channelNames[name] && name != "" {
+			c.problems = append(c.problems, fmt.Errorf("two channels are named %q; names must be unique", name))
+			c.whole = true
+		}
+		channelNames[name] = true
 	}
 	seen := map[string]bool{}
 	names := make([]string, 0, len(f.Healthchecks)+len(f.Heartbeats))
@@ -188,6 +256,8 @@ func Sync(ctx context.Context, st *store.Store, desired []Desired) (created, upd
 // Result is what Apply did with a monitors file.
 type Result struct {
 	Created, Updated, Deleted int
+	// Channels is what changed in the channels.
+	Channels ChannelChanges
 	// Held: the file as a whole couldn't be used, so nothing changed.
 	Held bool
 	// Problems are why it was held, or the monitors that were skipped.
@@ -223,7 +293,60 @@ func Apply(ctx context.Context, st *store.Store, data []byte) (Result, error) {
 		}
 	}
 	created, updated, deleted, err := Sync(ctx, st, desired)
-	return Result{Created: created, Updated: updated, Deleted: deleted, Problems: c.problems}, err
+	if err != nil {
+		return Result{}, err
+	}
+	channels, err := syncChannels(ctx, st, c.channels, c.invalidChannels)
+	return Result{Created: created, Updated: updated, Deleted: deleted, Channels: channels, Problems: c.problems}, err
+}
+
+// ChannelChanges counts what syncChannels wrote.
+type ChannelChanges struct{ Created, Updated, Deleted int }
+
+// syncChannels makes the file's channels in the store match desired, by
+// name. Channels from the UI are never touched, and the file's channels
+// named in keep (they have problems now) keep their last good settings.
+func syncChannels(ctx context.Context, st *store.Store, desired []notify.Notifier, keep []string) (ChannelChanges, error) {
+	var ch ChannelChanges
+	existing, err := st.ListNotifiers(ctx)
+	if err != nil {
+		return ch, err
+	}
+	byName := map[string]notify.Notifier{}
+	for _, n := range existing {
+		if n.Source == notify.SourceFile {
+			byName[n.Name] = n
+		}
+	}
+	for _, d := range desired {
+		cur, ok := byName[d.Name]
+		delete(byName, d.Name)
+		if !ok {
+			if _, err := st.CreateNotifier(ctx, d); err != nil {
+				return ch, err
+			}
+			ch.Created++
+			continue
+		}
+		d.ID, d.CreatedAt = cur.ID, cur.CreatedAt
+		if reflect.DeepEqual(d, cur) {
+			continue
+		}
+		if _, err := st.UpdateNotifier(ctx, d); err != nil {
+			return ch, err
+		}
+		ch.Updated++
+	}
+	for name, n := range byName {
+		if slices.Contains(keep, name) {
+			continue
+		}
+		if err := st.DeleteNotifier(ctx, n.ID); err != nil {
+			return ch, err
+		}
+		ch.Deleted++
+	}
+	return ch, nil
 }
 
 // Problem is what went wrong the last time the monitors file was applied,

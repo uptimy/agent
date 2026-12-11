@@ -118,6 +118,9 @@ func (s *Server) updateNotifier(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	if !s.notifierEditable(w, r, id) {
+		return
+	}
 	n := in.notifier(id)
 	if err := n.Normalize(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -134,6 +137,9 @@ func (s *Server) updateNotifier(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteNotifier(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
+		return
+	}
+	if !s.notifierEditable(w, r, id) {
 		return
 	}
 	if err := s.Store.DeleteNotifier(r.Context(), id); err != nil {
@@ -164,4 +170,19 @@ func (s *Server) testNotifier(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// notifierEditable writes an error and returns false unless the channel
+// exists and is the UI's: one from the monitors file is changed there.
+func (s *Server) notifierEditable(w http.ResponseWriter, r *http.Request, id int64) bool {
+	cur, err := s.Store.GetNotifier(r.Context(), id)
+	if err != nil {
+		s.storeError(w, r, err)
+		return false
+	}
+	if cur.Source == notify.SourceFile {
+		writeError(w, http.StatusConflict, "this channel is set in the monitors file; change it there")
+		return false
+	}
+	return true
 }

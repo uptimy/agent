@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Field, Input, Select, Switch } from "@/components/ui/input";
 import { ErrorNote, PageHeader } from "@/components/Layout";
 import { useCanEdit } from "@/components/AuthGate";
+import { ManagedIcon } from "@/components/MonitorEmpty";
+import { MonitorsFileNotice } from "@/components/MonitorsFileNotice";
 import { RetryButton } from "@/components/Deliveries";
 import { cn, formatInterval, timeAgo } from "@/lib/utils";
 
@@ -63,6 +65,7 @@ export function Notifications() {
           )
         }
       />
+      <MonitorsFileNotice />
       <ErrorNote error={notifiers.error} />
       <div className="flex flex-col gap-4">
         {editing && (
@@ -110,13 +113,16 @@ function NotifierRow({ n, onEdit }: { n: Notifier; onEdit: () => void }) {
             <span className="font-medium">{n.name}</span>
             <Badge>{channelLabel(n.type)}</Badge>
             {!n.enabled && <Badge>Disabled</Badge>}
+            <ManagedIcon source={n.source} />
           </div>
           <div className="mt-0.5 text-xs text-muted-foreground">
             {n.all_monitors
               ? "Every monitor"
-              : n.monitor_ids.length === 0
-                ? "No monitors yet: edit it to choose some"
-                : `${n.monitor_ids.length} monitor${n.monitor_ids.length === 1 ? "" : "s"}`}
+              : n.source === "file"
+                ? listOf(n.monitor_names)
+                : n.monitor_ids.length === 0
+                  ? "No monitors yet: edit it to choose some"
+                  : `${n.monitor_ids.length} monitor${n.monitor_ids.length === 1 ? "" : "s"}`}
             {n.repeat_seconds > 0 && <> · reminds {repeatLabel(n.repeat_seconds)} while down</>}
             {n.alert_on_degraded && <> · also when degraded</>}
           </div>
@@ -127,29 +133,33 @@ function NotifierRow({ n, onEdit }: { n: Notifier; onEdit: () => void }) {
             <Button variant="outline" size="sm" onClick={() => test.mutate()} disabled={test.isPending}>
               <Send /> {test.isPending ? "Sending…" : "Send test"}
             </Button>
-            <Button variant="outline" size="sm" onClick={onEdit}>
-              Edit
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Delete channel"
-              onClick={() =>
-                confirm({
-                  title: "Delete channel",
-                  message: (
-                    <>
-                      <strong className="text-foreground">{n.name}</strong> stops getting alerts. You can add it again
-                      later.
-                    </>
-                  ),
-                  confirmLabel: "Delete",
-                  action: () => remove.mutateAsync(),
-                })
-              }
-            >
-              <Trash2 />
-            </Button>
+            {n.source === "ui" && (
+              <Button variant="outline" size="sm" onClick={onEdit}>
+                Edit
+              </Button>
+            )}
+            {n.source === "ui" && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Delete channel"
+                onClick={() =>
+                  confirm({
+                    title: "Delete channel",
+                    message: (
+                      <>
+                        <strong className="text-foreground">{n.name}</strong> stops getting alerts. You can add it again
+                        later.
+                      </>
+                    ),
+                    confirmLabel: "Delete",
+                    action: () => remove.mutateAsync(),
+                  })
+                }
+              >
+                <Trash2 />
+              </Button>
+            )}
           </div>
         )}
       </div>

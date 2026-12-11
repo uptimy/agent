@@ -1,6 +1,6 @@
 # Configuration
 
-Environment variables set how the agent runs, its secrets, and (optionally) monitors as code. Everything else, including the status page, alert channels and Uptimy alerting, is set in the UI and kept in the agent's database.
+Environment variables set how the agent runs, its secrets, and (optionally) monitors and alert channels as code. Everything else, including the status page and Uptimy alerting, is set in the UI and kept in the agent's database.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ Environment variables set how the agent runs, its secrets, and (optionally) moni
 | `DATA_DIR` | `./data` (`/data` in the image) | Where the SQLite database lives |
 | `ADMIN_USERNAME` | `admin` | Username of the default admin created on first start |
 | `ADMIN_PASSWORD` | – | That admin's password (min 8 chars). If unset, a random one is printed in the log on first start and must be changed at first sign-in. Setting it later resets the password, which is also how you recover a lost admin login |
-| `MONITORS_FILE` | – | Path to a YAML file of monitors |
+| `MONITORS_FILE` | – | Path to a YAML file of monitors and alert channels |
 | `MONITORS_YAML` | – | The YAML itself, for platforms where mounting files is awkward |
 | `KUBERNETES_DISCOVERY` | `true` | Create monitors for resources labeled `upti.my/monitor: "true"` (see [Auto-discovery](kubernetes.md#auto-discovery)). Only applies inside a cluster |
 | `RETENTION_DAYS` | `30` | How long every check result, heartbeat run, event and alert is kept. A monitor's current status is kept however old |
@@ -21,9 +21,34 @@ Environment variables set how the agent runs, its secrets, and (optionally) moni
 
 ## Monitors in YAML
 
-The file has two lists, `healthchecks` and `heartbeats`; see [`examples/monitors.yaml`](../examples/monitors.yaml) for every check type and both kinds of schedule. Monitors from YAML are matched by name: changing one keeps its history, and removing one deletes it on the next start. They're shown read-only in the UI, though you can still pause them during maintenance and add them to the status page. Monitors created in the UI are never touched by the file. Unknown settings are an error, so a typo doesn't go unnoticed.
+The file has three lists, `healthchecks`, `heartbeats` and `channels`; see [`examples/monitors.yaml`](../examples/monitors.yaml) for every check type, both kinds of schedule and every channel type. Monitors from YAML are matched by name: changing one keeps its history, and removing one deletes it on the next start. They're shown read-only in the UI, though you can still pause them during maintenance and add them to the status page. Monitors created in the UI are never touched by the file. Unknown settings are an error, so a typo doesn't go unnoticed.
 
-A file with mistakes doesn't stop the agent. If it doesn't parse (a YAML syntax error, an unknown setting) or two monitors share a name, none of it is applied and the monitors stay as the last good file left them. If only some monitors are invalid, the rest are applied; an invalid one keeps its last good settings, or isn't created if it's new. Either way the error is logged and shown on the dashboard and the monitor lists until a restart with a fixed file. A database target whose `${VAR}` is unset or isn't a valid URL is applied too; only its checks fail, saying which variable is wrong.
+A file with mistakes doesn't stop the agent. If it doesn't parse (a YAML syntax error, an unknown setting) or two monitors or two channels share a name, none of it is applied and everything stays as the last good file left it. If only some monitors or channels are invalid, the rest are applied; an invalid one keeps its last good settings, or isn't created if it's new. Either way the error is logged and shown on the dashboard and the monitor lists until a restart with a fixed file. A database target whose `${VAR}` is unset or isn't a valid URL is applied too; only its checks fail, saying which variable is wrong.
+
+### Alert channels
+
+`channels` sets up alert channels the same way:
+
+```yaml
+channels:
+  - name: Ops on Slack
+    type: slack                    # slack, discord, teams, telegram, ntfy, pagerduty, email, shoutrrr or webhook
+    url: ${SLACK_WEBHOOK_URL}
+    repeat_every: 30m              # remind while down and unacknowledged (off by default)
+    alert_on_degraded: true        # also when a monitor is slow (off by default)
+  - name: On-call
+    type: pagerduty
+    routing_key: ${PAGERDUTY_ROUTING_KEY}
+    monitors: [API, Postgres]      # without it, every monitor
+```
+
+A channel's settings are the ones its form in the UI has, with the names in the example file (`url`, `bot_token`, `chat_id`, `topic`, `token`, `routing_key`, `smtp_host`, `smtp_port`, `smtp_security`, `smtp_username`, `smtp_password`, `smtp_from`, `smtp_to`). A setting another channel type uses is an error. `enabled: false` keeps a channel without sending to it.
+
+Text settings can read `${VAR}` from the agent's environment. They're filled in each time an alert is sent and stored as written, so webhook URLs, tokens and passwords stay in a Secret, out of the file, the database and its snapshots. A variable that isn't set doesn't stop the channel from being applied; its alerts fail, saying which variable is missing. The agent's own settings (`ADMIN_PASSWORD`, `UPTIMY_*`, `S3_*`, ...) can't be referenced. When a send fails, the error leaves out the receiver's answer, which could repeat a secret, and keeps its status.
+
+`monitors` names the monitors that alert there, matched by name when an alert goes out. It covers monitors from the file, the UI and Kubernetes discovery, including ones added later. A monitor's form shows these channels ticked, but can't change them.
+
+Channels from the file are matched by name and shown read-only in the UI: you can send a test, not edit or delete them. Channels made in the UI are never touched by the file, even one with the same name.
 
 Check a file before it ships, in CI or a pre-commit hook, without starting the agent:
 
@@ -32,7 +57,7 @@ uptimy-agent validate monitors.yaml           # or - for stdin; with no file, MO
 docker run --rm -v "$PWD:/w" ghcr.io/uptimy/agent validate /w/monitors.yaml
 ```
 
-It reports every problem with its monitor and exits 1 if there are any. A `${VAR}` a database target uses that isn't set, or doesn't make a valid URL, is a warning, since CI rarely has the secrets; `--strict-env` makes it an error. `--format json` prints a report for tools.
+It reports every problem with its monitor or channel and exits 1 if there are any. A `${VAR}` a database target or a channel uses that isn't set is a warning, since CI rarely has the secrets; `--strict-env` makes it an error. A database target whose variables don't make a valid URL is also a warning, while a channel whose variables are set to an invalid value is an error. A channel's monitor name that no monitor in the file has is always a warning, since it may be one from the UI or Kubernetes. `--format json` prints a report for tools.
 
 ## Users and roles
 

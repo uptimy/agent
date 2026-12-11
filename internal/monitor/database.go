@@ -27,17 +27,22 @@ var databaseSchemes = map[Type][]string{
 var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
 // agentEnv are variables the agent reads for its own configuration. A
-// database target can't reference them, so an admin can't point a monitor at
-// a server they control and read, say, ADMIN_PASSWORD out of the connection.
+// database target or an alert channel can't reference them, so nobody can
+// point one at a server they control and read, say, ADMIN_PASSWORD or the
+// backup bucket's keys out of the connection.
 var agentEnv = []string{
 	"PORT", "HOST", "DATA_DIR", "ADMIN_USERNAME", "ADMIN_PASSWORD",
 	"MONITORS_FILE", "MONITORS_YAML", "UI_DEV_SERVER", "AGENT_NAME",
 }
 
-func isAgentEnv(name string) bool {
+// IsAgentEnv reports whether a variable is one of the agent's own settings.
+func IsAgentEnv(name string) bool {
 	return slices.Contains(agentEnv, name) ||
 		strings.HasPrefix(name, "UPTIMY_") ||
-		strings.HasPrefix(name, "RETENTION_")
+		strings.HasPrefix(name, "RETENTION_") ||
+		strings.HasPrefix(name, "S3_") ||
+		strings.HasPrefix(name, "SNAPSHOT_") ||
+		strings.HasPrefix(name, "LITESTREAM_")
 }
 
 // EnvRefs returns the environment variables a database target references,
@@ -67,7 +72,7 @@ func (c Check) ResolvedTarget() (string, error) {
 	var err error
 	out := envRef.ReplaceAllStringFunc(c.Target, func(ref string) string {
 		name := envRef.FindStringSubmatch(ref)[1]
-		if isAgentEnv(name) {
+		if IsAgentEnv(name) {
 			err = errors.Join(err, fmt.Errorf("environment variable %s is reserved for the agent's own settings", name))
 			return ""
 		}
@@ -189,7 +194,7 @@ func (c *Check) normalizeDatabase() error {
 	}
 	refs := c.EnvRefs()
 	for _, name := range refs {
-		if isAgentEnv(name) {
+		if IsAgentEnv(name) {
 			return fmt.Errorf("environment variable %s is reserved for the agent's own settings", name)
 		}
 	}
