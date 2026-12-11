@@ -12,7 +12,7 @@ Postgres, MySQL and Redis monitors open a fresh connection on every check, log i
 | `mysql` | `mysql://user:password@host:3306/db?tls=true` (`tls`: `true`, `false`, `skip-verify` or `preferred`, the default) |
 | `redis` | `redis://:password@host:6379/0`, or `rediss://` for TLS |
 
-- **Keep passwords out of the agent:** write `${VAR}` for the whole URL or just the password, and the agent reads that environment variable when the check runs, e.g. from a Kubernetes Secret or a Railway reference variable. The agent's own settings (`ADMIN_PASSWORD`, `UPTIMY_*`, ...) can't be referenced.
+- **Keep passwords out of the agent:** write `${VAR}` for the whole URL or just the password, and the agent reads that environment variable when the check runs, e.g. from a Kubernetes Secret or a Railway reference variable. The agent's own settings (`ADMIN_PASSWORD`, `UPTIMY_*`, `S3_*`, ...) can't be referenced.
 - **Custom query:** for Postgres and MySQL, set `query` and optionally `expected`, compared with the first column of the first row. For example, `SELECT pg_is_in_recovery()` with `expected: "false"` alerts when the database stops being the primary.
 - **Read-only:** queries run in a read-only session, one statement at a time, and connections show up as `uptimy-agent`. That's a guard against mistakes, not a permission system: create a dedicated read-only user for monitoring.
 - Passwords are masked everywhere the target is shown (lists, alerts) and hidden from viewers. The status page never shows targets.

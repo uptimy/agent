@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uptimy/agent/internal/monitor"
 	"github.com/uptimy/agent/internal/schema"
 	"github.com/uptimy/agent/internal/version"
 )
@@ -140,6 +141,11 @@ func (n *Notifier) Normalize() error {
 	refs := n.EnvRefs()
 	if len(refs) == 0 {
 		return ch.Validate(&n.Config)
+	}
+	for _, name := range refs {
+		if monitor.IsAgentEnv(name) {
+			return fmt.Errorf("environment variable %s is reserved for the agent's own settings", name)
+		}
 	}
 	// Settings with ${VAR}s are checked once the variables are filled in.
 	// One that isn't set fails each delivery with a clear message rather
@@ -496,6 +502,15 @@ func (n Notifier) secretRefs(ch Channel) []string {
 // references. It still unwraps to err, for IsPermanent and RetryAfter.
 func hideEnv(err error, names []string) error {
 	msg := err.Error()
+	if len(names) == 0 {
+		return err
+	}
+	// A receiver's answer may repeat the request, and a secret can be any
+	// part of the URL: leave the answer out, keeping its status.
+	var he *HTTPError
+	if errors.As(err, &he) && he.Body != "" {
+		msg = strings.Replace(msg, he.Body, "(response not shown: it may repeat a secret)", 1)
+	}
 	for _, name := range names {
 		if v := os.Getenv(name); len(v) >= 4 {
 			msg = strings.ReplaceAll(msg, v, "${"+name+"}")

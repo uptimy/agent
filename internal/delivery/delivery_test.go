@@ -471,8 +471,8 @@ func TestStatusChangeDropsWaitingReminders(t *testing.T) {
 func TestFileChannelFillsInVariables(t *testing.T) {
 	f := newFixture(t)
 	hook := newSink(t)
-	t.Setenv("UPTIMY_TEST_HOOK", hook.URL)
-	n := notify.Notifier{Name: "file", Type: "webhook", Enabled: true, Source: notify.SourceFile, Config: notify.Config{URL: "${UPTIMY_TEST_HOOK}"}}
+	t.Setenv("TEST_HOOK", hook.URL)
+	n := notify.Notifier{Name: "file", Type: "webhook", Enabled: true, Source: notify.SourceFile, Config: notify.Config{URL: "${TEST_HOOK}"}}
 	if err := n.Normalize(); err != nil {
 		t.Fatal(err)
 	}

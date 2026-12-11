@@ -44,7 +44,7 @@ channels:
 
 A channel's settings are the ones its form in the UI has, with the names in the example file (`url`, `bot_token`, `chat_id`, `topic`, `token`, `routing_key`, `smtp_host`, `smtp_port`, `smtp_security`, `smtp_username`, `smtp_password`, `smtp_from`, `smtp_to`). A setting another channel type uses is an error. `enabled: false` keeps a channel without sending to it.
 
-Text settings can read `${VAR}` from the agent's environment. They're filled in each time an alert is sent and stored as written, so webhook URLs, tokens and passwords stay in a Secret, out of the file, the database and its snapshots. A variable that isn't set doesn't stop the channel from being applied; its alerts fail, saying which variable is missing.
+Text settings can read `${VAR}` from the agent's environment. They're filled in each time an alert is sent and stored as written, so webhook URLs, tokens and passwords stay in a Secret, out of the file, the database and its snapshots. A variable that isn't set doesn't stop the channel from being applied; its alerts fail, saying which variable is missing. The agent's own settings (`ADMIN_PASSWORD`, `UPTIMY_*`, `S3_*`, ...) can't be referenced. When a send fails, the error leaves out the receiver's answer, which could repeat a secret, and keeps its status.
 
 `monitors` names the monitors that alert there, matched by name when an alert goes out. It covers monitors from the file, the UI and Kubernetes discovery, including ones added later. A monitor's form shows these channels ticked, but can't change them.
 

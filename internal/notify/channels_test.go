@@ -165,9 +165,9 @@ func TestEmail(t *testing.T) {
 	// The same from a file channel's ${VAR}, written in capitals or left
 	// empty: still STARTTLS, and the message never reaches the server.
 	for _, sec := range []string{"STARTTLS", " starttls ", ""} {
-		t.Setenv("UPTIMY_TEST_SMTP_SECURITY", sec)
+		t.Setenv("TEST_SMTP_SECURITY", sec)
 		f := n
-		f.Source, f.Config.SMTPSecurity = SourceFile, "${UPTIMY_TEST_SMTP_SECURITY}"
+		f.Source, f.Config.SMTPSecurity = SourceFile, "${TEST_SMTP_SECURITY}"
 		if err := f.Normalize(); err != nil {
 			t.Fatal(err)
 		}
