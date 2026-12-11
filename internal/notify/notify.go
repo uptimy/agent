@@ -103,9 +103,12 @@ func (n *Notifier) Normalize() error {
 	if n.Source == SourceFile {
 		names := []string{}
 		for _, name := range n.MonitorNames {
-			if name = strings.TrimSpace(name); name != "" {
-				names = append(names, name)
+			if name = strings.TrimSpace(name); name == "" {
+				// Leaving monitors out means every monitor; an empty name
+				// is a mistake, not that.
+				return errors.New("monitors has an empty name")
 			}
+			names = append(names, name)
 		}
 		slices.Sort(names)
 		n.MonitorNames, n.MonitorIDs = slices.Compact(names), nil
@@ -462,8 +465,37 @@ func (s *Sender) Send(ctx context.Context, n Notifier, a Alert) error {
 			return Permanent(fmt.Errorf("with %s filled in: %w", strings.Join(n.EnvRefs(), ", "), err))
 		}
 	}
-	return ch.Send(ctx, s, cfg, a)
+	err = ch.Send(ctx, s, cfg, a)
+	if err != nil && len(n.EnvRefs()) > 0 {
+		// The error is stored and shown; a receiver that echoes the URL or
+		// token back mustn't put a secret from the environment there.
+		err = hideEnv(err, n.EnvRefs())
+	}
+	return err
 }
+
+// hideEnv replaces the values of these variables in err's text with the
+// references. It still unwraps to err, for IsPermanent and RetryAfter.
+func hideEnv(err error, names []string) error {
+	msg := err.Error()
+	for _, name := range names {
+		if v := os.Getenv(name); len(v) >= 4 {
+			msg = strings.ReplaceAll(msg, v, "${"+name+"}")
+		}
+	}
+	if msg == err.Error() {
+		return err
+	}
+	return hiddenError{msg, err}
+}
+
+type hiddenError struct {
+	msg string
+	err error
+}
+
+func (e hiddenError) Error() string { return e.msg }
+func (e hiddenError) Unwrap() error { return e.err }
 
 // PostJSON sends body as JSON to endpoint; for channels that call a webhook.
 func (s *Sender) PostJSON(ctx context.Context, endpoint string, body any) error {

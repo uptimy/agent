@@ -2,9 +2,12 @@ package notify
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -79,5 +82,27 @@ func TestExamplesAreValid(t *testing.T) {
 		if err := n.Normalize(); err != nil {
 			t.Errorf("%s with every setting from an unset variable: %v", ch.Type, err)
 		}
+	}
+}
+
+// A receiver that echoes the request back can't put a secret from the
+// environment into the stored error.
+func TestFileChannelErrorHidesVariables(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		fmt.Fprintf(w, "slow down, %s", r.URL.Path)
+	}))
+	defer srv.Close()
+	t.Setenv("UPTIMY_TEST_HOOK_TOKEN", "s3cret-token")
+	n := Notifier{Name: "file", Type: "webhook", Source: SourceFile, Config: Config{URL: srv.URL + "/hook/${UPTIMY_TEST_HOOK_TOKEN}"}}
+	if err := n.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	err := NewSender(slog.New(slog.NewTextHandler(io.Discard, nil))).Send(context.Background(), n, Alert{Status: "down"})
+	if err == nil || strings.Contains(err.Error(), "s3cret-token") || !strings.Contains(err.Error(), "${UPTIMY_TEST_HOOK_TOKEN}") {
+		t.Fatalf("error %v", err)
+	}
+	if IsPermanent(err) {
+		t.Fatal("a 429 is still retried")
 	}
 }
