@@ -304,25 +304,39 @@ func TestShoutrrr(t *testing.T) {
 	}
 }
 
-// A failed send's error never repeats the URL, which holds credentials.
+// An error never repeats the URL, which holds credentials: neither a refused
+// save nor a failed send.
 func TestShoutrrrErrorHidesURL(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer srv.Close()
-	// A token the service rejects as malformed, and one the server refuses.
-	for _, secret := range []string{"s3cr3t-app-token", "AbCdEfGhIjKlMnO"} {
-		n := Notifier{Name: "s", Type: "shoutrrr", Config: Config{URL: "gotify://" + strings.TrimPrefix(srv.URL, "http://") + "/" + secret + "?disabletls=yes"}}
-		if err := n.Normalize(); err != nil {
-			t.Fatal(err)
-		}
-		err := testSender().Send(context.Background(), n, downAlert)
-		if err == nil {
-			t.Fatalf("%s: expected an error", secret)
-		}
-		t.Logf("%s: %v", secret, err)
-		if strings.Contains(err.Error(), secret) {
-			t.Fatalf("error leaks the token: %v", err)
-		}
+	gotify := func(token string) Notifier {
+		return Notifier{Name: "s", Type: "shoutrrr", Config: Config{URL: "gotify://" + strings.TrimPrefix(srv.URL, "http://") + "/" + token + "?disabletls=yes"}}
+	}
+
+	// A token the service rejects as malformed: the channel isn't saved.
+	malformed := "s3cr3t-app-token"
+	n := gotify(malformed)
+	err := n.Normalize()
+	if err == nil {
+		t.Fatal("expected a malformed token to be refused")
+	}
+	if strings.Contains(err.Error(), malformed) {
+		t.Fatalf("error leaks the token: %v", err)
+	}
+
+	// A well-formed token the server refuses.
+	refused := "AbCdEfGhIjKlMnO"
+	n = gotify(refused)
+	if err := n.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	err = testSender().Send(context.Background(), n, downAlert)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if strings.Contains(err.Error(), refused) {
+		t.Fatalf("error leaks the token: %v", err)
 	}
 }
