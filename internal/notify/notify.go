@@ -469,9 +469,27 @@ func (s *Sender) Send(ctx context.Context, n Notifier, a Alert) error {
 	if err != nil && len(n.EnvRefs()) > 0 {
 		// The error is stored and shown; a receiver that echoes the URL or
 		// token back mustn't put a secret from the environment there.
-		err = hideEnv(err, n.EnvRefs())
+		err = hideEnv(err, n.secretRefs(ch))
 	}
 	return err
+}
+
+// secretRefs are the variables a file channel's secrets use: its password
+// fields, and URLs, which often hold a token.
+func (n Notifier) secretRefs(ch Channel) []string {
+	values := n.Config.strings()
+	var names []string
+	for _, f := range ch.Fields {
+		if f.Input != schema.Password && f.Key != "url" {
+			continue
+		}
+		for _, ref := range envRef.FindAllStringSubmatch(values[f.Key], -1) {
+			if !slices.Contains(names, ref[1]) {
+				names = append(names, ref[1])
+			}
+		}
+	}
+	return names
 }
 
 // hideEnv replaces the values of these variables in err's text with the
