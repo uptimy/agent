@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"os"
 	"strconv"
 	"testing"
 
@@ -12,6 +13,8 @@ import (
 // A channel from the monitors file is changed in the file: the UI can test
 // it, not edit or delete it.
 func TestFileChannelIsReadOnly(t *testing.T) {
+	t.Setenv("OPS_HOOK", "")
+	os.Unsetenv("OPS_HOOK") // restored after the test
 	c, st := newTestServerWithStore(t)
 	c.login("admin", adminPassword)
 	n := notify.Notifier{Name: "Ops", Type: "webhook", Enabled: true, Source: notify.SourceFile, Config: notify.Config{URL: "${OPS_HOOK}"}}

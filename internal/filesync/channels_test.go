@@ -56,13 +56,14 @@ func TestParseChannels(t *testing.T) {
 	}
 
 	for name, bad := range map[string]string{
-		"duplicate name":        "channels:\n  - {name: a, type: webhook, url: https://x}\n  - {name: a, type: webhook, url: https://y}\n",
-		"unknown type":          "channels:\n  - {name: a, type: pigeon}\n",
-		"setting of other type": "channels:\n  - {name: a, type: slack, url: https://hooks.slack.com/x, topic: alerts}\n",
-		"unknown key":           "channels:\n  - {name: a, type: webhook, url: https://x, monitor: [API]}\n",
-		"reminders on pager":    "channels:\n  - {name: a, type: pagerduty, routing_key: k, repeat_every: 1h}\n",
-		"bad url":               "channels:\n  - {name: a, type: webhook, url: not a url}\n",
-		"var set to a bad url":  "channels:\n  - {name: a, type: webhook, url: '${TEST_SLACK_URL_BAD}'}\n",
+		"duplicate name":                  "channels:\n  - {name: a, type: webhook, url: https://x}\n  - {name: a, type: webhook, url: https://y}\n",
+		"unknown type":                    "channels:\n  - {name: a, type: pigeon}\n",
+		"setting of other type":           "channels:\n  - {name: a, type: slack, url: https://hooks.slack.com/x, topic: alerts}\n",
+		"unknown key":                     "channels:\n  - {name: a, type: webhook, url: https://x, monitor: [API]}\n",
+		"reminders on pager":              "channels:\n  - {name: a, type: pagerduty, routing_key: k, repeat_every: 1h}\n",
+		"bad url":                         "channels:\n  - {name: a, type: webhook, url: not a url}\n",
+		"var set to a bad url":            "channels:\n  - {name: a, type: webhook, url: '${TEST_SLACK_URL_BAD}'}\n",
+		"bad setting beside an unset var": "channels:\n  - {name: a, type: email, smtp_host: h, smtp_from: a@b.c, smtp_to: a@b.c, smtp_password: '${TEST_UNSET_PW}', smtp_security: carrier-pigeon}\n",
 	} {
 		t.Setenv("TEST_SLACK_URL_BAD", "nope")
 		if _, _, problems := Check([]byte(bad)); len(problems) == 0 {

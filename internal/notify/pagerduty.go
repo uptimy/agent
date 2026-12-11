@@ -20,7 +20,7 @@ func init() {
 			"A monitor going down opens an incident; recovering resolves it.",
 		Order: 60,
 		Fields: []schema.Field{
-			{Key: "routing_key", Label: "Integration key", Input: schema.Password, Required: true, Wide: true},
+			{Key: "routing_key", Label: "Integration key", Input: schema.Password, Placeholder: "a1b2c3d4e5f60718293a4b5c6d7e8f90", Required: true, Wide: true},
 		},
 		Validate: func(c *Config) error {
 			c.RoutingKey = strings.TrimSpace(c.RoutingKey)

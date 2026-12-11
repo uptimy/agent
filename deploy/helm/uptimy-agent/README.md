@@ -42,7 +42,7 @@ All annotations (`port`, `type`, `scheme`, `expected-status`, `keyword`, and `gr
 
 ## Monitors in values
 
-Same schema as [`examples/monitors.yaml`](https://github.com/uptimy/agent/blob/main/examples/monitors.yaml). Monitors and alert channels defined here are read-only in the UI, and changing them is a `helm upgrade`.
+Same schema as [`examples/monitors.yaml`](https://github.com/uptimy/agent/blob/main/examples/monitors.yaml). Monitors and alert channels defined here are read-only in the UI, and changing or removing them is a `helm upgrade`.
 
 ```yaml
 healthchecks:

@@ -57,7 +57,7 @@ uptimy-agent validate monitors.yaml           # or - for stdin; with no file, MO
 docker run --rm -v "$PWD:/w" ghcr.io/uptimy/agent validate /w/monitors.yaml
 ```
 
-It reports every problem with its monitor or channel and exits 1 if there are any. A `${VAR}` a database target or a channel uses that isn't set, or doesn't make a valid URL, is a warning, since CI rarely has the secrets; `--strict-env` makes it an error. So is a channel's monitor name that no monitor in the file has, since it may be one from the UI or Kubernetes. `--format json` prints a report for tools.
+It reports every problem with its monitor or channel and exits 1 if there are any. A `${VAR}` a database target or a channel uses that isn't set is a warning, since CI rarely has the secrets; `--strict-env` makes it an error. So is a database target whose variables don't make a valid URL, while a channel whose variables are set to an invalid value is an error. So is a channel's monitor name that no monitor in the file has, since it may be one from the UI or Kubernetes. `--format json` prints a report for tools.
 
 ## Users and roles
 

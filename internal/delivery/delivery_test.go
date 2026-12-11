@@ -465,3 +465,23 @@ func TestStatusChangeDropsWaitingReminders(t *testing.T) {
 		t.Fatalf("received %+v", got)
 	}
 }
+
+// A queued alert to a channel from the monitors file is sent with its
+// ${VAR}s filled in.
+func TestFileChannelFillsInVariables(t *testing.T) {
+	f := newFixture(t)
+	hook := newSink(t)
+	t.Setenv("UPTIMY_TEST_HOOK", hook.URL)
+	n := notify.Notifier{Name: "file", Type: "webhook", Enabled: true, Source: notify.SourceFile, Config: notify.Config{URL: "${UPTIMY_TEST_HOOK}"}}
+	if err := n.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.CreateNotifier(context.Background(), n); err != nil {
+		t.Fatal(err)
+	}
+	e := f.alert(monitor.StatusDown, false, time.Hour)
+	f.waitState(e, "file", notify.DeliverySent)
+	if got := hook.received(); len(got) != 1 || got[0].Status != "down" {
+		t.Fatalf("hook got %+v", got)
+	}
+}

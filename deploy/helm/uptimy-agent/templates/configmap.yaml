@@ -1,4 +1,5 @@
-{{- if or .Values.healthchecks .Values.heartbeats .Values.channels }}
+# Always rendered, also empty: the agent then removes what an earlier
+# release's values put in it (a file that's gone isn't applied at all).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -7,4 +8,3 @@ metadata:
 data:
   monitors.yaml: |
     {{- dict "healthchecks" .Values.healthchecks "heartbeats" .Values.heartbeats "channels" .Values.channels | toYaml | nindent 4 }}
-{{- end }}

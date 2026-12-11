@@ -31,12 +31,12 @@ heartbeats: []
 #  - name: Nightly backup
 #    cron: "0 3 * * *"
 #    timezone: Europe/Berlin
+#    grace: 30m
 channels: []
 #  - name: Ops on Slack
 #    type: slack
 #    url: ${SLACK_WEBHOOK_URL}   # from extraEnv, filled in when sending
 #    repeat_every: 30m
-#    grace: 30m
 
 # Every check result and heartbeat run is kept retentionDays; one row a
 # day per monitor (uptime, response time percentiles) historyDays.

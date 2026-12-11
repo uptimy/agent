@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/uptimy/agent/internal/schema"
 )
 
 func TestChannelsAreComplete(t *testing.T) {
@@ -58,5 +60,24 @@ func TestSendErrorHidesSecrets(t *testing.T) {
 	err := s.PostJSON(ctx, "http://"+addr+"/hooks/SECRET-TOKEN", map[string]string{"text": "x"})
 	if err == nil || strings.Contains(err.Error(), "SECRET-TOKEN") {
 		t.Fatalf("error leaks the endpoint: %v", err)
+	}
+}
+
+// A file channel whose ${VAR}s aren't set is checked with each field's
+// example value in their place, so every channel's examples must be valid.
+func TestExamplesAreValid(t *testing.T) {
+	for _, ch := range Channels() {
+		cfg := Config{}
+		m := cfg.fields()
+		for _, f := range ch.Fields {
+			if f.Input != schema.Number && f.Input != schema.Switch {
+				m[f.Key] = "${UPTIMY_TEST_UNSET_" + strings.ToUpper(f.Key) + "}"
+			}
+		}
+		cfg, _ = configFrom(m)
+		n := Notifier{Name: ch.Label, Type: ch.Type, Source: SourceFile, Config: cfg}
+		if err := n.Normalize(); err != nil {
+			t.Errorf("%s with every setting from an unset variable: %v", ch.Type, err)
+		}
 	}
 }

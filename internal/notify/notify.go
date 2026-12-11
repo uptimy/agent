@@ -140,14 +140,14 @@ func (n *Notifier) Normalize() error {
 	}
 	// Settings with ${VAR}s are checked once the variables are filled in.
 	// One that isn't set fails each delivery with a clear message rather
-	// than the whole channel (`uptimy-agent validate` warns about it), so
-	// the settings can't be checked yet, only given their defaults.
+	// than the whole channel (`uptimy-agent validate` warns about it); the
+	// other settings are still checked, with the field's example value in
+	// place of the setting that uses it.
 	resolved, err := n.Config.expand()
 	if err != nil {
-		resolved = n.Config
-		_ = ch.Validate(&resolved)
-		n.Config, err = n.Config.keepRefs(resolved)
-		return err
+		if resolved, err = n.Config.withExamples(ch); err != nil {
+			return err
+		}
 	}
 	if err := ch.Validate(&resolved); err != nil {
 		return fmt.Errorf("with %s filled in: %w", strings.Join(refs, ", "), err)
@@ -242,6 +242,45 @@ func (c Config) expand() (Config, error) {
 		return Config{}, err
 	}
 	return configFrom(m)
+}
+
+// withExamples fills in the ${VAR}s that are set, and replaces each setting
+// that uses one that isn't with its field's example value, to check the
+// other settings.
+func (c Config) withExamples(ch Channel) (Config, error) {
+	m := c.fields()
+	for k, v := range c.strings() {
+		if !envRef.MatchString(v) {
+			continue
+		}
+		unset := false
+		m[k] = envRef.ReplaceAllStringFunc(v, func(ref string) string {
+			val, ok := os.LookupEnv(envRef.FindStringSubmatch(ref)[1])
+			unset = unset || !ok
+			return val
+		})
+		if unset {
+			m[k] = example(ch, k)
+		}
+	}
+	return configFrom(m)
+}
+
+// example is a valid value for a channel's field: its placeholder or
+// default, else any text.
+func example(ch Channel, key string) string {
+	for _, f := range ch.Fields {
+		if f.Key != key {
+			continue
+		}
+		if f.Placeholder != "" {
+			return f.Placeholder
+		}
+		if d, ok := f.Default.(string); ok && d != "" {
+			return d
+		}
+	}
+	return "example"
 }
 
 // keepRefs returns resolved with the settings that hold ${VAR}s as written.
@@ -415,6 +454,13 @@ func (s *Sender) Send(ctx context.Context, n Notifier, a Alert) error {
 	cfg, err := n.ResolvedConfig()
 	if err != nil {
 		return Permanent(err)
+	}
+	if len(n.EnvRefs()) > 0 {
+		// Send what validation would accept, cleaned up and with defaults
+		// (e.g. smtp_security STARTTLS → starttls), as for other channels.
+		if err := ch.Validate(&cfg); err != nil {
+			return Permanent(fmt.Errorf("with %s filled in: %w", strings.Join(n.EnvRefs(), ", "), err))
+		}
 	}
 	return ch.Send(ctx, s, cfg, a)
 }
