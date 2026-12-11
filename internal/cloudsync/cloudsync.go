@@ -1,5 +1,5 @@
 // Package cloudsync mirrors the agent's monitors to Uptimy Cloud and uploads
-// their results (AGENT_CLOUD_SYNC_PLAN.md in the uptimy repo).
+// their results (ARCHITECTURE.md, "Uptimy Cloud sync").
 //
 // The agent stays the source of truth: it defines, runs and judges its
 // monitors and alerts on its own. Cloud gets a read-only copy of each
@@ -47,9 +47,6 @@ const (
 	// A rejected key waits longer each time, up to this: only connecting
 	// again helps.
 	maxKeyRetry = time.Hour
-	// Without a sample interval from Cloud: one unchanged result per monitor
-	// per 5 minutes.
-	defaultSampleInterval = 5 * time.Minute
 	// Watch waits this long after an event, so a burst of edits or status
 	// changes is sent in one upload.
 	debounce = 5 * time.Second
@@ -922,21 +919,15 @@ func changed(v *int, got int) bool {
 }
 
 // intervals are the connection's upload, status change and sample
-// intervals. An older Cloud sends only the upload interval: status changes
-// then wait for it too.
+// intervals, as Cloud set them. Only the upload interval has a default: the
+// cycle waits that long, and a zero would run it again at once.
 func intervals(conn *connect.Connection) (upload, statusChange, sample time.Duration) {
 	upload = time.Duration(conn.UploadIntervalSeconds) * time.Second
 	if upload <= 0 {
 		upload = defaultInterval
 	}
 	statusChange = time.Duration(conn.StatusChangeIntervalSeconds) * time.Second
-	if statusChange <= 0 {
-		statusChange = upload
-	}
 	sample = time.Duration(conn.SampleIntervalSeconds) * time.Second
-	if sample <= 0 {
-		sample = defaultSampleInterval
-	}
 	return upload, statusChange, sample
 }
 

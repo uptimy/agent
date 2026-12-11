@@ -80,7 +80,7 @@ While a monitor stays down, channels with a repeat interval get **reminders** (`
 
 ## Uptimy Cloud sync
 
-`internal/cloudsync` runs for a "Connect to Uptimy Cloud" connection (design: `AGENT_CLOUD_SYNC_PLAN.md` in the uptimy repo). The agent stays the source of truth; Cloud gets a read-only copy.
+`internal/cloudsync` runs for a "Connect to Uptimy Cloud" connection. The agent stays the source of truth; Cloud gets a read-only copy.
 
 1. **Set up** once per connection: register the agent's private location (`PUT /v1/api/agent/location`, keyed by the install id) and its `agent_liveness` check-in heartbeat at the plan's upload interval. Every upload is the check-in.
 2. **Mirror** monitors: each cycle sends the ones whose definition changed (`cloud_monitors.hash`) and deletes mirrors of deleted ones; every 10 minutes it also compares with Cloud's own lists. Healthchecks go to upti.my-api, heartbeats to upti.my-heartbeat with `source: agent`.

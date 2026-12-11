@@ -15,7 +15,7 @@ const looks: Record<Delivery["state"], { icon: LucideIcon; className: string }> 
 };
 
 /** What happened to an alert on a channel, in a few words. */
-export function deliverySummary(d: Delivery): string {
+function deliverySummary(d: Delivery): string {
   switch (d.state) {
     case "pending":
       if (d.attempts === 0) return "Sending…";

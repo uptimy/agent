@@ -647,10 +647,15 @@ func TestUpdateConnectionKeepsNewerSettings(t *testing.T) {
 }
 
 // An older Cloud sends only the upload interval.
-func TestIntervalDefaults(t *testing.T) {
-	upload, statusChange, sample := intervals(&connect.Connection{UploadIntervalSeconds: 60})
-	if upload != time.Minute || statusChange != time.Minute || sample != defaultSampleInterval {
+// The intervals are Cloud's. Only a missing upload interval gets a default,
+// because the cycle waits that long.
+func TestIntervals(t *testing.T) {
+	upload, statusChange, sample := intervals(&connect.Connection{UploadIntervalSeconds: 60, StatusChangeIntervalSeconds: 30, SampleIntervalSeconds: 300})
+	if upload != time.Minute || statusChange != 30*time.Second || sample != 5*time.Minute {
 		t.Fatalf("intervals %s %s %s", upload, statusChange, sample)
+	}
+	if upload, _, _ := intervals(&connect.Connection{}); upload != defaultInterval {
+		t.Fatalf("upload interval %s, want the default", upload)
 	}
 }
 
