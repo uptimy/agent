@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Uptimy Cloud sync (AGENT_CLOUD_SYNC_PLAN.md in the uptimy repo): with the
+// Uptimy Cloud sync (ARCHITECTURE.md, "Uptimy Cloud sync"): with the
 // same agent key, the agent registers itself as a private location, mirrors
 // its monitors read-only, and uploads their results to ingest.upti.my.
 
@@ -150,9 +150,9 @@ type HeartbeatRef struct {
 	Source    string `json:"source"`
 }
 
-// EnsureAgentHeartbeat creates an agent-managed heartbeat, or claims and
-// returns the existing one with this clientRef (Cloud applies the source to
-// it: the agent's old check-in heartbeat becomes its liveness heartbeat).
+// EnsureAgentHeartbeat creates an agent-managed heartbeat, or returns the
+// existing one with this clientRef. An agent that connected again with a new
+// key takes its own heartbeats over this way and keeps their history.
 func (c *Client) EnsureAgentHeartbeat(ctx context.Context, key, clientRef, source string, h MirroredHeartbeat) (HeartbeatRef, error) {
 	body := h.scheduleFields(map[string]any{
 		"name": h.Name, "description": h.Description, "graceSeconds": h.GraceSeconds,

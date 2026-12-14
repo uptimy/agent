@@ -86,7 +86,7 @@ export function managedBadge(m: { source: MonitorSource; source_ref?: string }) 
 }
 
 /** How a monitor defined outside the UI is labeled; edit it at its source. */
-export const managedLabel: Record<Exclude<MonitorSource, "ui">, string> = {
+const managedLabel: Record<Exclude<MonitorSource, "ui">, string> = {
   file: "Managed by monitors file",
   kubernetes: "Discovered in Kubernetes",
 };

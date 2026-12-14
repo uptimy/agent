@@ -14,6 +14,7 @@ Notable changes to Uptimy Agent. The format follows [Keep a Changelog](https://k
 
 ### Changed
 - **Database targets can't reference `S3_*`, `SNAPSHOT_*` or `LITESTREAM_*` variables,** which now hold the agent's own backup settings and keys, as `ADMIN_PASSWORD` and `UPTIMY_*` already couldn't. A target that used such a variable for something else needs it renamed, in its environment and in the target.
+- **A Gotify token is checked when the channel is saved** (Shoutrrr 0.25). A Gotify URL with a malformed token, or with a client token instead of an application token, is refused when you save or import the channel. It used to save and then fail at the first alert.
 
 ## [0.4.0] - 2026-12-10
 

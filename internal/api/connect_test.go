@@ -107,7 +107,8 @@ func (f *fakeUptimy) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/v1/api/agent/location" && r.Method == http.MethodPut:
-		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"locationUuid": "loc-1", "uploadIntervalSeconds": 60, "withinPlan": true}})
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"locationUuid": "loc-1", "uploadIntervalSeconds": 60,
+			"statusChangeIntervalSeconds": 60, "sampleIntervalSeconds": 300, "withinPlan": true}})
 	case r.URL.Path == "/v1/api/agent/location" && r.Method == http.MethodDelete:
 		f.locationDeleted = true
 		w.WriteHeader(http.StatusNoContent)
@@ -116,7 +117,8 @@ func (f *fakeUptimy) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/v1/agent/results" && r.Method == http.MethodPost:
 		f.uploads++
 		w.WriteHeader(http.StatusAccepted)
-		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"accepted": 0, "uploadIntervalSeconds": 60}})
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"accepted": 0, "uploadIntervalSeconds": 60,
+			"statusChangeIntervalSeconds": 60, "sampleIntervalSeconds": 300}})
 	case r.URL.Path == "/v1/api/heartbeat-monitors/" && r.Method == http.MethodGet:
 		var list []map[string]any
 		for uuid, hb := range f.monitors {
