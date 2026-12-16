@@ -19,7 +19,7 @@ Notable changes to Uptimy Agent. The format follows [Keep a Changelog](https://k
 - **A Gotify token is checked when the channel is saved** (Shoutrrr 0.25). A Gotify URL with a malformed token, or with a client token instead of an application token, is refused when you save or import the channel. It used to save and then fail at the first alert.
 
 ### Upgrading from 0.4.x
-- Back up the agent's data directory first (`DATA_DIR`: `/data` in the container image, `./data` by default for the binary): rolling back to 0.4.x after upgrading isn't possible, because the database schema is newer.
+- Stop the agent and back up its data directory first (`DATA_DIR`: `/data` in the container image, `./data` by default for the binary). A copy made while it runs can be damaged. Rolling back to 0.4.x after upgrading isn't possible, because the database schema is newer.
 - Existing monitors, channels, maintenance windows and the status page stay as they are. Snapshots, S3 uploads and Litestream are off until you turn them on, and a monitors file written for 0.4.x changes only monitors, as before.
 - Check the agent's environment for `S3_*` and `SNAPSHOT_*` variables you set for something else, and remove or rename them before upgrading. With only some of the `S3_*` settings the agent doesn't start, and with all of them it uploads snapshots to that bucket. A database target that references one of these, or a `LITESTREAM_*` variable, needs it renamed too (see Changed).
 - If the agent is connected to Uptimy Cloud, don't run a restored copy next to the original: both would act as the same agent there. See [Backups](docs/backups.md#restore).
