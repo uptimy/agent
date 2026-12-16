@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -324,6 +325,78 @@ func TestIdleUploadsHaveTheirOwnBatchID(t *testing.T) {
 	}
 	if len(e.cloud.uploads) != 3 || len(ids) != 3 {
 		t.Fatalf("%d idle uploads with %d batch ids, want one id each", len(e.cloud.uploads), len(ids))
+	}
+}
+
+// A restored database hands out the rowids its original already uploaded:
+// Cloud would take the new rows for a repeat of the old batch. A retry of the
+// same rows must still look like one.
+func TestRestoredDatabaseHasItsOwnBatchIDs(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	api := e.monitor(t, healthcheck("api", "http", "http://api.local/health"))
+	job := e.monitor(t, monitor.Monitor{Kind: monitor.KindHeartbeat, Name: "backup", Heartbeat: &monitor.Heartbeat{Token: "tok-backup-0123456789", EverySeconds: 3600, GraceSeconds: 300}})
+	e.s.cycle(ctx)
+	snapshot := filepath.Join(t.TempDir(), "snapshot.db")
+	if err := e.st.SnapshotTo(ctx, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	results, runs, _, err := e.st.SyncCursors(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, kind := range []monitor.Kind{monitor.KindHealthcheck, monitor.KindHeartbeat} {
+		// one row of this kind, uploaded from where the snapshot was taken
+		upload := func(st *store.Store, at time.Time) string {
+			t.Helper()
+			if kind == monitor.KindHealthcheck {
+				err = st.InsertResult(ctx, monitor.Result{MonitorID: api.ID, Time: at, OK: true})
+			} else {
+				_, err = st.InsertRun(ctx, monitor.Run{MonitorID: job.ID, FinishedAt: &at, Outcome: monitor.OutcomeSuccess})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.s.Store, e.s.lastSent = st, map[int64]sent{}
+			e.s.cycle(ctx)
+			u := e.lastUpload()
+			if len(u.Healthchecks)+len(u.Heartbeats) != 1 {
+				t.Fatalf("%s: upload %+v, want the one row", kind, u)
+			}
+			return u.BatchID
+		}
+		open := func(name string) *store.Store {
+			t.Helper()
+			data, err := os.ReadFile(snapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), name)
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			st, err := store.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { st.Close() })
+			return st
+		}
+
+		original := open("original.db")
+		first := upload(original, e.now.Add(-2*time.Minute))
+		if err := original.SetSyncCursors(ctx, results, runs, nil); err != nil { // the answer was lost
+			t.Fatal(err)
+		}
+		e.s.lastSent = map[int64]sent{}
+		e.s.cycle(ctx)
+		if retry := e.lastUpload().BatchID; retry != first {
+			t.Fatalf("%s: the retry has batch id %s, want %s", kind, retry, first)
+		}
+		if restored := upload(open("restored.db"), e.now.Add(-time.Minute)); restored == first {
+			t.Fatalf("%s: the restored database's new row has the original's batch id", kind)
+		}
 	}
 }
 

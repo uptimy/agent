@@ -712,12 +712,13 @@ func (s *Syncer) upload(ctx context.Context, client *connect.Client, conn *conne
 		return false, err
 	}
 	newResults, more := resultsCursor, len(rows) == scanRows
+	var newestResult time.Time // at newResults, for the batch id
 	for _, r := range rows {
 		if len(up.Healthchecks) >= maxItems {
 			more = true
 			break
 		}
-		newResults = r.RowID
+		newResults, newestResult = r.RowID, r.Time
 		// A healthcheck not mirrored yet (a failed create) misses these
 		// results; once it is, each result it sends carries its status and
 		// since when, so Cloud still learns of a status change.
@@ -773,11 +774,9 @@ func (s *Syncer) upload(ctx context.Context, client *connect.Client, conn *conne
 	}
 	var runs []monitor.Run
 	var pendingRuns []int64
-	earlierIDs := "" // the earlier runs sent, for the batch id
 	room := maxItems - len(up.Healthchecks)
-	// take reports whether run is sent in this batch, and keeps it pending if
-	// it can't be yet.
-	take := func(run monitor.Run) bool {
+	// take puts run in this batch, or keeps it pending if it can't be sent yet.
+	take := func(run monitor.Run) {
 		c := cloud[run.MonitorID]
 		switch {
 		case run.Outcome == monitor.OutcomeRunning:
@@ -788,14 +787,10 @@ func (s *Syncer) upload(ctx context.Context, client *connect.Client, conn *conne
 			pendingRuns, more = append(pendingRuns, run.ID), true
 		default:
 			runs = append(runs, run)
-			return true
 		}
-		return false
 	}
 	for _, run := range earlier {
-		if take(run.Run) {
-			earlierIDs += "|" + strconv.FormatInt(run.ID, 10)
-		}
+		take(run.Run)
 	}
 	if left := room - len(runs); left > 0 {
 		after, err := s.Store.RunsChangedAfter(ctx, runsCursor, left)
@@ -810,7 +805,9 @@ func (s *Syncer) upload(ctx context.Context, client *connect.Client, conn *conne
 	} else {
 		more = true
 	}
+	sentRuns := "" // for the batch id
 	for _, run := range runs {
+		sentRuns += fmt.Sprintf("|%d@%d", run.ID, run.FinishedAt.UnixMilli())
 		c := cloud[run.MonitorID]
 		status, _, _, err := s.Store.StatusAt(ctx, run.MonitorID, run.FinishedAt.Add(statusSlack))
 		if err != nil {
@@ -829,11 +826,13 @@ func (s *Syncer) upload(ctx context.Context, client *connect.Client, conn *conne
 		up.Heartbeats = append(up.Heartbeats, item)
 	}
 
-	// The same cursors give the same batch id, so a retry after a timeout is
-	// recognized and nothing is stored twice. An empty batch only checks the
-	// agent in: it gets an id of its own, or every idle upload would look
-	// like a repeat of the first.
-	sum := sha256.Sum256([]byte(installID + "|" + strconv.FormatInt(resultsCursor, 10) + "|" + strconv.FormatInt(runsCursor, 10) + "|" + strconv.FormatInt(newResults, 10) + "|" + strconv.FormatInt(newRuns, 10) + earlierIDs))
+	// The same rows give the same batch id, so a retry after a timeout is
+	// recognized and nothing is stored twice. Their times are part of it: a
+	// restored database hands out again the ids its original already used for
+	// other rows. An empty batch only checks the agent in: it gets an id of its
+	// own, or every idle upload would look like a repeat of the first.
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s|%d|%d|%d|%d|%d%s",
+		installID, resultsCursor, runsCursor, newResults, newRuns, newestResult.UnixMilli(), sentRuns))
 	if len(up.Healthchecks)+len(up.Heartbeats) == 0 {
 		_, _ = rand.Read(sum[:16]) // never fails (crypto/rand panics instead)
 	}
