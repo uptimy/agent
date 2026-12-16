@@ -4,6 +4,8 @@ Notable changes to Uptimy Agent. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
 ### Added
 - **Database snapshots.** Set `SNAPSHOT_EVERY` (Helm `snapshots.enabled`, every 6h) and the agent writes a consistent copy of its database to `DATA_DIR/snapshots` while it runs, keeping the newest `SNAPSHOT_KEEP` (4). **Settings → Backups** lists them, shows why the last attempt failed, and takes one on demand; `/metrics` has `uptimy_agent_snapshot_last_success_timestamp_seconds`. See [Backups](docs/backups.md).
 - **Upload snapshots to S3.** Set `S3_ENDPOINT`, `S3_BUCKET` and keys (Helm `snapshots.s3`, keys from a Secret) and each snapshot is uploaded to that bucket, so the agent survives losing its volume. Works with AWS S3, Cloudflare R2, Backblaze B2, DigitalOcean Spaces and MinIO. A failed upload is retried an hour later; Settings → Backups shows what's uploaded, and `/metrics` has `uptimy_agent_snapshot_last_upload_timestamp_seconds`.
@@ -15,6 +17,12 @@ Notable changes to Uptimy Agent. The format follows [Keep a Changelog](https://k
 ### Changed
 - **Database targets can't reference `S3_*`, `SNAPSHOT_*` or `LITESTREAM_*` variables,** which now hold the agent's own backup settings and keys, as `ADMIN_PASSWORD` and `UPTIMY_*` already couldn't. A target that used such a variable for something else needs it renamed, in its environment and in the target.
 - **A Gotify token is checked when the channel is saved** (Shoutrrr 0.25). A Gotify URL with a malformed token, or with a client token instead of an application token, is refused when you save or import the channel. It used to save and then fail at the first alert.
+
+### Upgrading from 0.4.x
+- Stop the agent and back up its data directory first (`DATA_DIR`: `/data` in the container image, `./data` by default for the binary). A copy made while it runs can be damaged. Rolling back to 0.4.x after upgrading isn't possible, because the database schema is newer.
+- Existing monitors, channels, maintenance windows and the status page stay as they are. Snapshots, S3 uploads and Litestream are off until you turn them on, and a monitors file written for 0.4.x changes only monitors, as before.
+- Check the agent's environment for `S3_*` and `SNAPSHOT_*` variables you set for something else, and remove or rename them before upgrading. With only some of the `S3_*` settings the agent doesn't start, and with all of them it uploads snapshots to that bucket. A database target that references one of these, or a `LITESTREAM_*` variable, needs it renamed too (see Changed).
+- If the agent is connected to Uptimy Cloud, don't run a restored copy next to the original: both would act as the same agent there. See [Backups](docs/backups.md#restore).
 
 ## [0.4.0] - 2026-12-10
 
@@ -206,7 +214,8 @@ First public release.
 - API tokens (full or read-only) for scripts and CI.
 - Import monitors and notifications from Uptime Kuma (`kuma.db`), with a review step.
 
-[Unreleased]: https://github.com/uptimy/agent/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/uptimy/agent/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/uptimy/agent/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/uptimy/agent/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/uptimy/agent/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/uptimy/agent/compare/v0.3.0...v0.3.1

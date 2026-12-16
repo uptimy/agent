@@ -47,6 +47,10 @@ uptimy-agent restore latest   # the newest snapshot in S3_BUCKET under S3_PREFIX
 
 The snapshot is checked before anything changes: a damaged file, something that isn't an agent database, or a snapshot from a newer agent version than this one is refused. The database it replaces is kept next to it as `uptimy-agent.db.before-restore-<time>`. Start the agent and it picks up from the snapshot, upgrading it if it came from an older version. A restore signs everyone out. Everything else comes back as it was when the snapshot was taken, so check what changed since: revoke any API token you revoked since and change any password you changed since, turn two-factor sign-in back on for anyone who set it up later, and remove alert channels you removed later.
 
+**Never run a restored copy next to the original while it's connected to Uptimy Cloud.** The connection is part of the database, so both would act as the same agent there: each deletes the other's monitors in Cloud, with their history, once the two differ, and incidents open and resolve as they disagree. Stop the original for good before starting the copy, also when moving to another cluster.
+
+**A connected agent also deletes from Cloud what it doesn't know.** Monitors added since the snapshot are gone from the agent after a restore, so it deletes them in Cloud too, with their history. For a planned move or a rollback you choose, restore the newest snapshot you can, and when moving, take one right before stopping the original and change no monitors in between. A monitor edited since the snapshot can keep its newer settings in Cloud or go back to the snapshot's, so compare the two after a rollback, and edit it in the agent to send its settings again. If the monitors file has monitors the snapshot doesn't, one of them can take over the Cloud monitor, and its history, of another added since. To avoid that, start the restored agent once with the file as it was at the snapshot, and add them once the monitors created since the snapshot are gone from Cloud.
+
 With Docker, run it in a one-off container on the agent's volume while the agent's container is stopped:
 
 ```sh
@@ -57,7 +61,7 @@ docker start uptimy-agent
 
 ### On Kubernetes
 
-Set `restore.fromLatest: true` with `snapshots.s3`, and an init container restores the newest snapshot from the bucket whenever the pod starts on a volume with no database: after losing the volume, or when moving the agent to another cluster. It does nothing when there already is a database, or when the bucket has no snapshot yet, so it's safe to leave on. Its keys need to list and read the bucket.
+Set `restore.fromLatest: true` with `snapshots.s3`, and an init container restores the newest snapshot from the bucket whenever the pod starts on a volume with no database: after losing the volume, or when moving the agent to another cluster (stop the old one first). It does nothing when there already is a database, or when the bucket has no snapshot yet, so it's safe to leave on. Its keys need to list and read the bucket.
 
 To roll back to a particular snapshot instead, scale the agent to zero and run the restore in a pod that mounts its volume, or delete the volume's database so the init container restores the newest one.
 
