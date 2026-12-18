@@ -4,6 +4,8 @@ Notable changes to Uptimy Agent. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-18
+
 ### Changed
 - **Response time shows the p95, not the average.** The healthcheck list and the detail page's 24-hour stat show the p95 of the last 24 hours, or the slowest check while there are fewer than 20 (a single check shows its response time). In `/api/healthchecks`, `avg_latency_24h` is replaced by `latency_24h` with `samples`, `p95_ms` and `max_ms`, and `uptime` no longer has `avg_latency_ms`.
 
@@ -217,7 +219,8 @@ First public release.
 - API tokens (full or read-only) for scripts and CI.
 - Import monitors and notifications from Uptime Kuma (`kuma.db`), with a review step.
 
-[Unreleased]: https://github.com/uptimy/agent/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/uptimy/agent/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/uptimy/agent/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/uptimy/agent/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/uptimy/agent/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/uptimy/agent/compare/v0.3.1...v0.3.2
