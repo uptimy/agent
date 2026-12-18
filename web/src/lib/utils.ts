@@ -23,6 +23,7 @@ export const MIN_P95_SAMPLES = 20;
 /** A window's headline response time: its p95, or its slowest check when it has too few for a p95. */
 export function latencyFigure(l: { samples: number; p95_ms: number | null; max_ms: number | null }) {
   if (l.samples === 0) return { label: "p95", ms: null };
+  if (l.samples === 1) return { label: "response", ms: l.max_ms };
   return l.samples >= MIN_P95_SAMPLES ? { label: "p95", ms: l.p95_ms } : { label: "slowest", ms: l.max_ms };
 }
 

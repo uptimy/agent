@@ -120,7 +120,13 @@ export function HealthcheckDetail() {
           sub={`30d: ${formatUptime(uptime["30d"].ratio)} · 90d: ${formatUptime(uptime["90d"].ratio)}`}
         />
         <Stat
-          label={latency.label === "p95" ? "p95 response 24h" : "Slowest response 24h"}
+          label={
+            latency.label === "p95"
+              ? "p95 response 24h"
+              : latency.label === "slowest"
+                ? "Slowest response 24h"
+                : "Response 24h"
+          }
           value={formatLatency(latency.ms)}
           sub={h.last_result?.ok === false ? h.last_result.message : undefined}
         />

@@ -86,21 +86,26 @@ type Latency struct {
 }
 
 // LatencySince computes the response times of checks that were up since a
-// time, from raw results.
+// time, from raw results. One statement, so the count, the slowest and the
+// p95 (nearest rank, ceil(0.95 n)) describe the same rows.
 func (s *Store) LatencySince(ctx context.Context, monitorID int64, since time.Time) (Latency, error) {
 	var l Latency
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), MAX(latency_ms) FROM results
-		WHERE monitor_id = ? AND ts >= ? AND ok`, monitorID, since.UnixMilli()).Scan(&l.Samples, &l.MaxMS)
-	if err != nil || l.Samples == 0 {
+	var max, p95 int64
+	err := s.db.QueryRowContext(ctx, `SELECT n, mx, latency_ms FROM (
+			SELECT latency_ms,
+				ROW_NUMBER() OVER (ORDER BY latency_ms) AS rn,
+				COUNT(*) OVER () AS n,
+				MAX(latency_ms) OVER () AS mx
+			FROM results WHERE monitor_id = ? AND ts >= ? AND ok)
+		WHERE rn = (95 * n + 99) / 100`, monitorID, since.UnixMilli()).Scan(&l.Samples, &max, &p95)
+	if errors.Is(err, sql.ErrNoRows) {
+		return l, nil
+	}
+	if err != nil {
 		return l, err
 	}
-	rank := (95*l.Samples + 99) / 100 // ceil(0.95 n)
-	var p95 int64
-	err = s.db.QueryRowContext(ctx, `SELECT latency_ms FROM results
-		WHERE monitor_id = ? AND ts >= ? AND ok ORDER BY latency_ms LIMIT 1 OFFSET ?`,
-		monitorID, since.UnixMilli(), rank-1).Scan(&p95)
-	l.P95MS = &p95
-	return l, err
+	l.MaxMS, l.P95MS = &max, &p95
+	return l, nil
 }
 
 // InsertEvent records a status transition.

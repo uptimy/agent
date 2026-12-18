@@ -52,6 +52,7 @@ describe("style guide formats", () => {
 describe("latencyFigure", () => {
   it("shows the p95 from 20 checks and the slowest check below that", () => {
     expect(latencyFigure({ samples: 0, p95_ms: null, max_ms: null })).toEqual({ label: "p95", ms: null });
+    expect(latencyFigure({ samples: 1, p95_ms: 120, max_ms: 120 })).toEqual({ label: "response", ms: 120 });
     expect(latencyFigure({ samples: 19, p95_ms: 300, max_ms: 310 })).toEqual({ label: "slowest", ms: 310 });
     expect(latencyFigure({ samples: 20, p95_ms: 300, max_ms: 900 })).toEqual({ label: "p95", ms: 300 });
   });
