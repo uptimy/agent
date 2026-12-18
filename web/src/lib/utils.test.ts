@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, formatLatency, formatSpan, formatUptime, nearestStep, timeAgo } from "./utils";
+import { formatDuration, formatLatency, formatSpan, formatUptime, latencyFigure, nearestStep, timeAgo } from "./utils";
 
 describe("formatSpan", () => {
   it("names the largest whole unit", () => {
@@ -46,5 +46,14 @@ describe("style guide formats", () => {
     expect(timeAgo(ago(3 * 3600 + 59))).toBe("3h ago");
     expect(timeAgo(ago(2 * 86400))).toBe("2d ago");
     expect(timeAgo(ago(-4 * 60))).toBe("in 4m");
+  });
+});
+
+describe("latencyFigure", () => {
+  it("shows the p95 from 20 checks and the slowest check below that", () => {
+    expect(latencyFigure({ samples: 0, p95_ms: null, max_ms: null })).toEqual({ label: "p95", ms: null });
+    expect(latencyFigure({ samples: 1, p95_ms: 120, max_ms: 120 })).toEqual({ label: "response", ms: 120 });
+    expect(latencyFigure({ samples: 19, p95_ms: 300, max_ms: 310 })).toEqual({ label: "slowest", ms: 310 });
+    expect(latencyFigure({ samples: 20, p95_ms: 300, max_ms: 900 })).toEqual({ label: "p95", ms: 300 });
   });
 });

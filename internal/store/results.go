@@ -61,21 +61,51 @@ func scanResults(rows *sql.Rows) ([]monitor.Result, error) {
 
 // Uptime summarizes results newer than since.
 type Uptime struct {
-	Checks       int      `json:"checks"`
-	Ratio        *float64 `json:"ratio"` // nil when there are no checks
-	AvgLatencyMS *float64 `json:"avg_latency_ms"`
+	Checks int      `json:"checks"`
+	Ratio  *float64 `json:"ratio"` // nil when there are no checks
 }
 
-// UptimeSince computes the uptime ratio and average latency since a time,
-// from raw results: for the last 24 hours. Longer windows use History.
+// UptimeSince computes the uptime ratio since a time, from raw results: for
+// the last 24 hours. Longer windows use History.
 func (s *Store) UptimeSince(ctx context.Context, monitorID int64, since time.Time) (Uptime, error) {
 	var u Uptime
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FILTER (WHERE NOT maint), AVG(ok) FILTER (WHERE NOT maint),
-			AVG(latency_ms) FILTER (WHERE ok)
-		FROM (SELECT x.ok, x.latency_ms, `+inPublicMaintenance+` AS maint
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FILTER (WHERE NOT maint), AVG(ok) FILTER (WHERE NOT maint)
+		FROM (SELECT x.ok, `+inPublicMaintenance+` AS maint
 			FROM results x WHERE x.monitor_id = ? AND x.ts >= ?)`,
-		monitorID, since.UnixMilli()).Scan(&u.Checks, &u.Ratio, &u.AvgLatencyMS)
+		monitorID, since.UnixMilli()).Scan(&u.Checks, &u.Ratio)
 	return u, err
+}
+
+// Latency is the response times of the checks that were up in a window.
+// Pages show the p95 from 20 samples on and the slowest check below that,
+// where the p95 would be the slowest anyway.
+type Latency struct {
+	Samples int    `json:"samples"`
+	P95MS   *int64 `json:"p95_ms"` // nearest rank; nil without samples
+	MaxMS   *int64 `json:"max_ms"`
+}
+
+// LatencySince computes the response times of checks that were up since a
+// time, from raw results. One statement, so the count, the slowest and the
+// p95 (nearest rank, ceil(0.95 n)) describe the same rows.
+func (s *Store) LatencySince(ctx context.Context, monitorID int64, since time.Time) (Latency, error) {
+	var l Latency
+	var max, p95 int64
+	err := s.db.QueryRowContext(ctx, `SELECT n, mx, latency_ms FROM (
+			SELECT latency_ms,
+				ROW_NUMBER() OVER (ORDER BY latency_ms) AS rn,
+				COUNT(*) OVER () AS n,
+				MAX(latency_ms) OVER () AS mx
+			FROM results WHERE monitor_id = ? AND ts >= ? AND ok)
+		WHERE rn = (95 * n + 99) / 100`, monitorID, since.UnixMilli()).Scan(&l.Samples, &max, &p95)
+	if errors.Is(err, sql.ErrNoRows) {
+		return l, nil
+	}
+	if err != nil {
+		return l, err
+	}
+	l.MaxMS, l.P95MS = &max, &p95
+	return l, nil
 }
 
 // InsertEvent records a status transition.

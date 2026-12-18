@@ -4,6 +4,9 @@ Notable changes to Uptimy Agent. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+- **Response time shows the p95, not the average.** The healthcheck list and the detail page's 24-hour stat show the p95 of the last 24 hours, or the slowest check while there are fewer than 20 (a single check shows its response time). In `/api/healthchecks`, `avg_latency_24h` is replaced by `latency_24h` with `samples`, `p95_ms` and `max_ms`, and `uptime` no longer has `avg_latency_ms`.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added
