@@ -14,7 +14,7 @@ import {
 } from "recharts";
 import { RefreshCw } from "lucide-react";
 import { api, type Daily, type Result, type Status } from "@/lib/api";
-import { cn, formatInterval, formatLatency, formatUptime, timeAgo } from "@/lib/utils";
+import { cn, formatInterval, formatLatency, formatUptime, latencyFigure, timeAgo } from "@/lib/utils";
 import { useCheckTypeLabel } from "@/lib/types";
 import { toast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -75,6 +75,7 @@ export function HealthcheckDetail() {
   if (detail.error) return <ErrorNote error={detail.error} />;
   if (!detail.data) return null;
   const { healthcheck: h, uptime } = detail.data;
+  const latency = latencyFigure(h.latency_24h);
 
   return (
     <>
@@ -119,8 +120,8 @@ export function HealthcheckDetail() {
           sub={`30d: ${formatUptime(uptime["30d"].ratio)} · 90d: ${formatUptime(uptime["90d"].ratio)}`}
         />
         <Stat
-          label="Avg response 24h"
-          value={formatLatency(uptime["24h"].avg_latency_ms)}
+          label={latency.label === "p95" ? "p95 response 24h" : "Slowest response 24h"}
+          value={formatLatency(latency.ms)}
           sub={h.last_result?.ok === false ? h.last_result.message : undefined}
         />
       </StatStrip>

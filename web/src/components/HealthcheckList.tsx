@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import type { HealthcheckSummary } from "@/lib/api";
-import { cn, formatLatency, formatUptime } from "@/lib/utils";
+import { cn, formatLatency, formatUptime, latencyFigure } from "@/lib/utils";
 import { useCheckTypeLabel } from "@/lib/types";
 import { monitorPath } from "@/lib/monitors";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +20,7 @@ export function HealthcheckList({ healthchecks }: { healthchecks: HealthcheckSum
 
 function HealthcheckRow({ h }: { h: HealthcheckSummary }) {
   const typeLabel = useCheckTypeLabel();
+  const latency = latencyFigure(h.latency_24h);
   return (
     <Link
       to={monitorPath(h)}
@@ -47,8 +48,8 @@ function HealthcheckRow({ h }: { h: HealthcheckSummary }) {
         <div className="text-xs text-muted-foreground">24h</div>
       </div>
       <div className="hidden text-right text-sm tabular-nums md:block">
-        {formatLatency(h.avg_latency_24h)}
-        <div className="text-xs text-muted-foreground">avg</div>
+        {formatLatency(latency.ms)}
+        <div className="text-xs text-muted-foreground">{latency.label}</div>
       </div>
     </Link>
   );

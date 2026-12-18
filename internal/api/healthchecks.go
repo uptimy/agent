@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/uptimy/agent/internal/monitor"
+	"github.com/uptimy/agent/internal/store"
 )
 
 // recentResults is how many results a summary includes, for the result bars.
@@ -20,7 +21,7 @@ type healthcheckSummary struct {
 	LastResult    *monitor.Result  `json:"last_result"`
 	Recent        []monitor.Result `json:"recent"`
 	Uptime24h     *float64         `json:"uptime_24h"`
-	AvgLatency24h *float64         `json:"avg_latency_24h"`
+	Latency24h    store.Latency    `json:"latency_24h"`
 	InMaintenance bool             `json:"in_maintenance"`
 	// Acknowledged is who's on the current outage, if anyone.
 	Acknowledged *monitor.Acknowledgement `json:"acknowledged"`
@@ -47,8 +48,9 @@ func (s *Server) summarizeHealthcheck(r *http.Request, m monitor.Monitor) (healt
 	if err != nil {
 		return sum, err
 	}
-	sum.Uptime24h, sum.AvgLatency24h = u.Ratio, u.AvgLatencyMS
-	return sum, nil
+	sum.Uptime24h = u.Ratio
+	sum.Latency24h, err = s.Store.LatencySince(r.Context(), m.ID, time.Now().Add(-24*time.Hour))
+	return sum, err
 }
 
 func (s *Server) listHealthchecks(w http.ResponseWriter, r *http.Request) {

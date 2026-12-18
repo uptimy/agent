@@ -136,7 +136,8 @@ export interface HealthcheckSummary extends Healthcheck {
   last_result: Result | null;
   recent: Result[];
   uptime_24h: number | null;
-  avg_latency_24h: number | null;
+  /** Response times of the checks that were up in the last 24 hours. */
+  latency_24h: Latency;
   in_maintenance: boolean;
   /** Who's on the current outage, if anyone. */
   acknowledged: Acknowledgement | null;
@@ -151,7 +152,14 @@ export interface Acknowledgement {
 interface Uptime {
   checks: number;
   ratio: number | null;
-  avg_latency_ms: number | null;
+}
+
+/** Response times of the checks that were up in a window. */
+export interface Latency {
+  samples: number;
+  /** Nearest rank; null without samples. */
+  p95_ms: number | null;
+  max_ms: number | null;
 }
 
 export interface HealthcheckDetail {

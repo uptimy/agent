@@ -62,3 +62,36 @@ func resultsOf(rows []ResultRow) []monitor.Result {
 	}
 	return out
 }
+
+// The p95 is the nearest rank over the checks that were up; down checks and
+// older ones don't count.
+func TestLatencySince(t *testing.T) {
+	ctx := context.Background()
+	st := open(t)
+	m := monitor.Monitor{Kind: monitor.KindHealthcheck, Name: "api", Check: &monitor.Check{Type: monitor.TypeHTTP, Target: "https://api.example.com"}}
+	if err := m.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	m, err := st.CreateMonitor(ctx, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := time.Now().UTC().Add(-time.Hour)
+
+	if l, err := st.LatencySince(ctx, m.ID, since); err != nil || l.Samples != 0 || l.P95MS != nil || l.MaxMS != nil {
+		t.Fatalf("no checks: %+v %v", l, err)
+	}
+
+	// 40 checks up, 10..400 ms: the p95 is the 38th, 380 ms.
+	up := make([]int64, 40)
+	for i := range up {
+		up[i] = int64(400 - i*10)
+	}
+	insertDay(t, st, m.ID, since.Add(time.Minute), up, 3)
+	insertDay(t, st, m.ID, since.Add(-2*time.Hour), []int64{9000}, 0)
+
+	l, err := st.LatencySince(ctx, m.ID, since)
+	if err != nil || l.Samples != 40 || *l.P95MS != 380 || *l.MaxMS != 400 {
+		t.Fatalf("40 checks: %+v %v", l, err)
+	}
+}

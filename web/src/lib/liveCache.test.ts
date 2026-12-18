@@ -41,7 +41,7 @@ function summary(over: Partial<HealthcheckSummary> = {}): HealthcheckSummary {
     last_result: null,
     recent: [],
     uptime_24h: 1,
-    avg_latency_24h: 50,
+    latency_24h: { samples: 30, p95_ms: 50, max_ms: 80 },
     ...over,
   };
 }

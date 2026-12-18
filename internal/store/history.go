@@ -86,7 +86,7 @@ func (ds Days) Last(n int) Days {
 // Uptime sums a healthcheck's days.
 func (ds Days) Uptime() Uptime {
 	t := ds.total()
-	return Uptime{Checks: t.Count, Ratio: t.Ratio, AvgLatencyMS: t.AvgMS}
+	return Uptime{Checks: t.Count, Ratio: t.Ratio}
 }
 
 // RunStats sums a heartbeat's days.
